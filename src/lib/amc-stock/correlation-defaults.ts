@@ -20,8 +20,10 @@ import {
   isValuationAvgDays,
   isValuationSdLevels,
   isValuationWeights,
+  sanitizeSdLevelsByAmc,
   type BestFitBasis,
   type ValuationSdLevels,
+  type ValuationSdLevelsByAmc,
   type ValuationWeights,
 } from "../valuation/valuation-settings";
 
@@ -77,6 +79,9 @@ export interface StockCorrelationDefaults {
   // Where the Target Price Bear / Base / Bull sit in SDs (one setting for
   // every SD-based method). Older saved rows lack it (Mean, ±1 SD).
   valuationSdLevels: ValuationSdLevels;
+  // AMCs whose SD levels differ from that default (slug → levels); the
+  // rest follow it. Older saved rows have none ({}).
+  valuationSdLevelsByAmc: ValuationSdLevelsByAmc;
   // Where Best fit's Bear / Bull come from (AUM −/+ % or the Regression
   // tab's Model SD bands). Older saved rows lack it (AUM −/+ %).
   valuationBestFitBasis: BestFitBasis;
@@ -112,6 +117,7 @@ const FALLBACK_DEFAULTS: StockCorrelationDefaults = {
   bestFitCustomAum: {},
   valuationWeights: DEFAULT_VALUATION_WEIGHTS,
   valuationSdLevels: DEFAULT_VALUATION_SD_LEVELS,
+  valuationSdLevelsByAmc: {},
   valuationBestFitBasis: DEFAULT_BEST_FIT_BASIS,
   fitRange: "3y",
   fitMaDays: 1,
@@ -122,7 +128,7 @@ const FALLBACK_DEFAULTS: StockCorrelationDefaults = {
 
 // The 8 listed AMCs the Stock Correlation table shows -- the only slugs an
 // AUM input can be saved for.
-const LISTED_AMC_SLUGS = new Set(Object.values(accordCodes).map((v) => v.slug));
+export const LISTED_AMC_SLUGS = new Set(Object.values(accordCodes).map((v) => v.slug));
 
 /**
  * Keeps only valid AUM inputs: a known listed-AMC slug mapped to a finite
@@ -191,6 +197,7 @@ export async function getStockCorrelationDefaults(): Promise<StockCorrelationDef
       bestFitCustomAum: sanitizeAumInputs(parsed.bestFitCustomAum) ?? {},
       valuationWeights: isValuationWeights(parsed.valuationWeights) ? parsed.valuationWeights : FALLBACK_DEFAULTS.valuationWeights,
       valuationSdLevels: isValuationSdLevels(parsed.valuationSdLevels) ? parsed.valuationSdLevels : FALLBACK_DEFAULTS.valuationSdLevels,
+      valuationSdLevelsByAmc: sanitizeSdLevelsByAmc(parsed.valuationSdLevelsByAmc, LISTED_AMC_SLUGS) ?? {},
       valuationBestFitBasis: isBestFitBasis(parsed.valuationBestFitBasis) ? parsed.valuationBestFitBasis : FALLBACK_DEFAULTS.valuationBestFitBasis,
       fitRange: isRangeOption(parsed.fitRange) ? parsed.fitRange : range,
       fitMaDays: isFitMaDays(parsed.fitMaDays) ? parsed.fitMaDays : Math.max(1, Math.min(250, Math.round(maDays))),

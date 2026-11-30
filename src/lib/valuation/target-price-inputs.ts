@@ -16,7 +16,9 @@ import {
   DEFAULT_VALUATION_SD_LEVELS,
   DEFAULT_VALUATION_WEIGHTS,
   type BestFitBasis,
+  sdLevelsForAmc,
   type ValuationSdLevels,
+  type ValuationSdLevelsByAmc,
   type ValuationWeights,
 } from "./valuation-settings";
 
@@ -35,8 +37,10 @@ export interface ValuationSettings {
   bestFitCustomAum: Record<string, number>;
   /** The Average's weight (%) per method, shared like the rest. */
   weights: ValuationWeights;
-  /** Where Bear / Base / Bull sit in SDs, one setting for every SD-based method. */
+  /** Where Bear / Base / Bull sit in SDs: the shared default for every SD-based method ... */
   sdLevels: ValuationSdLevels;
+  /** ... and the AMCs that have their own (slug → levels). */
+  sdLevelsByAmc: ValuationSdLevelsByAmc;
 }
 
 /** The settings the Valuation Model uses: unsaved picks over the saved defaults over the built-in ones. */
@@ -53,6 +57,7 @@ export function resolveValuationSettings(defaults: StockCorrelationDefaults | un
     bestFitCustomAum: { ...defaults?.bestFitCustomAum, ...local.bestFitCustomAum },
     weights: local.weights ?? defaults?.valuationWeights ?? DEFAULT_VALUATION_WEIGHTS,
     sdLevels: local.sdLevels ?? defaults?.valuationSdLevels ?? DEFAULT_VALUATION_SD_LEVELS,
+    sdLevelsByAmc: local.sdLevelsByAmc ?? defaults?.valuationSdLevelsByAmc ?? {},
     bestFitBasis: local.bestFitBasis ?? defaults?.valuationBestFitBasis ?? DEFAULT_BEST_FIT_BASIS,
   };
 }
@@ -125,7 +130,7 @@ export function buildTargetPriceInputs({
     peSeries: points.flatMap((p) => (p.pe === null ? [] : [{ date: p.date, value: p.pe }])),
     bandRange: bandRange ?? fitView.range,
     bandAllFrom: fitHistoryWindow(entry)?.from ?? null,
-    sdLevels: settings.sdLevels,
+    sdLevels: sdLevelsForAmc(settings.sdLevels, settings.sdLevelsByAmc, entry.slug),
     cmpInr,
     weights: settings.weights,
   };

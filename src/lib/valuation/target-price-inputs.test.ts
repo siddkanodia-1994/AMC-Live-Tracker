@@ -46,6 +46,7 @@ describe("resolveValuationSettings", () => {
       bestFitCustomAum: {},
       weights: DEFAULT_VALUATION_WEIGHTS,
       sdLevels: DEFAULT_VALUATION_SD_LEVELS,
+      sdLevelsByAmc: {},
       bestFitBasis: DEFAULT_BEST_FIT_BASIS,
     });
   });
@@ -105,5 +106,16 @@ describe("buildTargetPriceInputs · PE overrides", () => {
     const manual = { noOfSharesCr: 1, targetPeBear: 35, targetPeBase: 40, targetPeBull: 45 } as never;
     const inputs = buildTargetPriceInputs({ entry: ENTRY, defaults: SAVED, settings, manual, valuationPoints: [], cmpInr: 110, peOverride: { bear: null, base: 38, bull: null } });
     expect(inputs.manual).toMatchObject({ noOfSharesCr: 1, targetPeBear: null, targetPeBase: 38, targetPeBull: null });
+  });
+});
+
+describe("SD levels per AMC", () => {
+  it("an AMC with its own levels uses them; the others follow the default", () => {
+    const defaults = { ...(SAVED as object), valuationSdLevels: { base: 0, spread: 1 }, valuationSdLevelsByAmc: { "hdfc-mutual-fund": { base: -1, spread: 1 } } } as unknown as StockCorrelationDefaults;
+    const settings = resolveValuationSettings(defaults);
+    const hdfc = buildTargetPriceInputs({ entry: ENTRY, defaults, settings, manual: {} as never, valuationPoints: [], cmpInr: 110 });
+    expect(hdfc.sdLevels).toEqual({ base: -1, spread: 1 });
+    const other = buildTargetPriceInputs({ entry: { ...ENTRY, slug: "sbi-mutual-fund" } as never, defaults, settings, manual: {} as never, valuationPoints: [], cmpInr: 110 });
+    expect(other.sdLevels).toEqual({ base: 0, spread: 1 });
   });
 });

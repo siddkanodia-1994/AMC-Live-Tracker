@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getStockCorrelationDefaults, sanitizeAumInputs, setStockCorrelationDefaults } from "@/lib/amc-stock/correlation-defaults";
+import { getStockCorrelationDefaults, LISTED_AMC_SLUGS, sanitizeAumInputs, setStockCorrelationDefaults } from "@/lib/amc-stock/correlation-defaults";
 import {
   DEFAULT_WHAT_IF_AUM_DAYS,
   isWhatIfAumDays,
@@ -18,6 +18,7 @@ import {
   isValuationSdLevels,
   isValuationWeights,
   MAX_VALUATION_AVG_DAYS,
+  sanitizeSdLevelsByAmc,
   MIN_VALUATION_AVG_DAYS,
   VALUATION_AUM_DAYS_OPTIONS,
 } from "@/lib/valuation/valuation-settings";
@@ -142,6 +143,15 @@ export async function POST(request: Request) {
 
   // Where Bear / Base / Bull sit in SDs; kept as stored when omitted.
   const valuationSdLevels = body?.valuationSdLevels ?? stored.valuationSdLevels;
+  // Per-AMC SD levels; kept as stored when omitted, rejected (not trimmed) when any entry is bad.
+  let valuationSdLevelsByAmc = stored.valuationSdLevelsByAmc;
+  if (body?.valuationSdLevelsByAmc !== undefined) {
+    const map = sanitizeSdLevelsByAmc(body.valuationSdLevelsByAmc, LISTED_AMC_SLUGS);
+    if (map === null || Object.keys(map).length !== Object.keys(body.valuationSdLevelsByAmc ?? {}).length) {
+      return NextResponse.json({ error: "valuationSdLevelsByAmc must map listed AMC slugs to { base, spread } SD levels" }, { status: 400 });
+    }
+    valuationSdLevelsByAmc = map;
+  }
   const valuationBestFitBasis = body?.valuationBestFitBasis ?? stored.valuationBestFitBasis;
   if (!isBestFitBasis(valuationBestFitBasis)) {
     return NextResponse.json({ error: 'valuationBestFitBasis must be "aumPct" or "modelSd"' }, { status: 400 });
@@ -173,6 +183,7 @@ export async function POST(request: Request) {
     ...customMaps,
     valuationWeights,
     valuationSdLevels,
+    valuationSdLevelsByAmc,
     valuationBestFitBasis,
     ...fit.value,
   };

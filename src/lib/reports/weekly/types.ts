@@ -153,6 +153,8 @@ export interface WeeklyReportData {
   weights: ValuationWeights;
   /** Where the targets' Bear / Base / Bull sit in SDs (the Valuation Model's saved setting; absent in older figures = Mean ±1 SD). */
   sdLevels?: ValuationSdLevels;
+  /** AMCs with their own SD levels (slug → levels); the rest use sdLevels. */
+  sdLevelsByAmc?: Record<string, ValuationSdLevels>;
   fitView: SavedFitView;
   /** The PE band window the earnings table's mean / SD / Z use (the dashboard chart's default). */
   peRange: RangeOption;

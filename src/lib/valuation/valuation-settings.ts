@@ -121,3 +121,25 @@ export const DEFAULT_BEST_FIT_BASIS: BestFitBasis = "aumPct";
 export function isBestFitBasis(value: unknown): value is BestFitBasis {
   return value === "aumPct" || value === "modelSd";
 }
+
+/**
+ * Each AMC's own SD levels (slug → levels), set when an AMC should differ
+ * from the shared default; an AMC without an entry follows the default
+ * (the user's choice, 2026-11-30). Unknown slugs and bad levels are dropped.
+ */
+export type ValuationSdLevelsByAmc = Record<string, ValuationSdLevels>;
+
+export function sanitizeSdLevelsByAmc(value: unknown, slugs: ReadonlySet<string>): ValuationSdLevelsByAmc | null {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const out: ValuationSdLevelsByAmc = {};
+  for (const [slug, levels] of Object.entries(value as Record<string, unknown>)) {
+    if (slugs.has(slug) && isValuationSdLevels(levels)) out[slug] = { base: levels.base, spread: levels.spread };
+  }
+  return out;
+}
+
+/** An AMC's SD levels: its own if set, else the shared default. */
+export function sdLevelsForAmc(defaultLevels: ValuationSdLevels, byAmc: ValuationSdLevelsByAmc | undefined, slug: string): ValuationSdLevels {
+  return byAmc?.[slug] ?? defaultLevels;
+}

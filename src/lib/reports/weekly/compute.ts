@@ -416,6 +416,7 @@ export function buildWeeklyReportData(raw: RawReportInputs, requestedAsOf: strin
     targetFy: raw.targetFy,
     weights: settings.weights,
     sdLevels: settings.sdLevels,
+    sdLevelsByAmc: settings.sdLevelsByAmc,
     fitView,
     peRange: VALUATION_BAND_DEFAULT_RANGE,
     quarter: { label: labels.cur, prevLabel: labels.prev, yoyLabel: labels.yoy, sessions: labels.sessions, sessionsLeft, startDate: q.start, endDate: q.end },

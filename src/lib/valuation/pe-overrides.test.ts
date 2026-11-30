@@ -29,3 +29,20 @@ describe("PE overrides", () => {
     expect(withPeOverride(withPeOverride(b, "hdfc-mutual-fund", "bear", null), "hdfc-mutual-fund", "base", null)).toEqual({});
   });
 });
+
+import { sanitizeSdLevelsByAmc, sdLevelsForAmc } from "./valuation-settings";
+
+describe("SD levels by AMC (storage)", () => {
+  it("keeps listed AMCs with valid levels only; a bad map is rejected", () => {
+    expect(sanitizeSdLevelsByAmc({ "hdfc-mutual-fund": { base: -1, spread: 1 }, "unknown-amc": { base: 0, spread: 1 }, "sbi-mutual-fund": { base: -3, spread: 1 } }, SLUGS)).toEqual({
+      "hdfc-mutual-fund": { base: -1, spread: 1 },
+    });
+    expect(sanitizeSdLevelsByAmc(undefined, SLUGS)).toEqual({});
+    expect(sanitizeSdLevelsByAmc([1], SLUGS)).toBeNull();
+  });
+  it("falls back to the default for an AMC without its own", () => {
+    const d = { base: 0, spread: 1 };
+    expect(sdLevelsForAmc(d, { "hdfc-mutual-fund": { base: -0.5, spread: 1 } }, "hdfc-mutual-fund")).toEqual({ base: -0.5, spread: 1 });
+    expect(sdLevelsForAmc(d, {}, "sbi-mutual-fund")).toBe(d);
+  });
+});

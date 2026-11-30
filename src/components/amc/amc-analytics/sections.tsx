@@ -15,6 +15,7 @@ import {
 import { computeRegressionResult, type ExtraLagDays } from "@/lib/amc-stock/regression-engine";
 import { computePctChangeRegression } from "@/lib/amc-stock/pct-change-regression";
 import { computeModelRatioLadder, modelRatioPrice, type ModelRatioLadder } from "@/lib/amc-stock/model-ratio";
+import { LISTED_AMC_TABS } from "@/lib/amc-stock/listed-amc-tabs";
 import { ModelRatioChart } from "./model-ratio-chart";
 import { PctChangeRegressionView } from "./pct-change-regression-view";
 import { FitStatGrid } from "./fit-stat-strip";
@@ -1372,6 +1373,24 @@ export function ValuationModelSection({
   const bestFitRange = periodPicks.bestFit ?? (onSavedFitRange ? savedPeriods.bestFitRange : fitRange);
   const settings = useMemo(() => resolveValuationSettings(defaults, { ...local, ratioRange, bestFitRange }), [defaults, local, ratioRange, bestFitRange]);
   const ratioCustomCr = settings.ratioCustomAum[slug] ?? null;
+  // SD levels: this AMC's own (if set) or the shared default; the switch picks which one an edit changes.
+  const [sdScope, setSdScope] = useState<"amc" | "all">("amc");
+  const amcShort = LISTED_AMC_TABS.find((t) => t.slug === slug)?.tab ?? "This AMC";
+  const ownSdLevels = settings.sdLevelsByAmc[slug] ?? null;
+  const shownSdLevels = sdScope === "amc" ? (ownSdLevels ?? settings.sdLevels) : settings.sdLevels;
+  const sdOwnList = LISTED_AMC_TABS.flatMap((t) => (settings.sdLevelsByAmc[t.slug] ? [[t.tab, settings.sdLevelsByAmc[t.slug]] as const] : []));
+  const setSdLevels = (patch: Partial<ValuationSdLevels>) =>
+    setLocal((s) =>
+      sdScope === "amc"
+        ? { ...s, sdLevelsByAmc: { ...settings.sdLevelsByAmc, [slug]: { ...shownSdLevels, ...patch } } }
+        : { ...s, sdLevels: { ...settings.sdLevels, ...patch } }
+    );
+  const clearOwnSdLevels = () =>
+    setLocal((s) => {
+      const rest = { ...settings.sdLevelsByAmc };
+      delete rest[slug];
+      return { ...s, sdLevelsByAmc: rest };
+    });
   const bestFitCustomCr = settings.bestFitCustomAum[slug] ?? null;
   const sheetForSlug = inputs && inputs.slug === slug ? inputs : undefined;
   const { data: targetFyData, mutate: mutateTargetFy } = useValuationTargetFy();
@@ -1483,6 +1502,7 @@ export function ValuationModelSection({
           bestFitCustomAum: customToSave(settings.bestFitCustomAum, settings.bestFitAumDays, table?.bestFitAumCr),
           valuationWeights: settings.weights,
           valuationSdLevels: settings.sdLevels,
+          valuationSdLevelsByAmc: settings.sdLevelsByAmc,
           valuationBestFitBasis: settings.bestFitBasis,
         }),
       });
@@ -1670,16 +1690,29 @@ export function ValuationModelSection({
                 </tr>
                 <tr>
                   <th scope="row">
+                    Apply to <small>this AMC&apos;s own levels, or the default the others follow</small>
+                  </th>
+                  <td colSpan={3}>
+                    <div className="vm-seg" role="group" aria-label="SD levels apply to">
+                      {(
+                        [
+                          ["amc", amcShort],
+                          ["all", "All AMCs (default)"],
+                        ] as const
+                      ).map(([v, l]) => (
+                        <button key={v} type="button" aria-pressed={sdScope === v} onClick={() => setSdScope(v)}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">
                     Base <small>SD from the mean</small>
                   </th>
                   <td colSpan={3}>
-                    <SdSelect
-                      value={settings.sdLevels.base}
-                      options={SD_BASE_OPTIONS}
-                      text={sdLevelText}
-                      onChange={(v) => setLocal((s) => ({ ...s, sdLevels: { ...settings.sdLevels, base: v } }))}
-                      label="Base SD level"
-                    />
+                    <SdSelect value={shownSdLevels.base} options={SD_BASE_OPTIONS} text={sdLevelText} onChange={(v) => setSdLevels({ base: v })} label="Base SD level" />
                   </td>
                 </tr>
                 <tr>
@@ -1688,13 +1721,35 @@ export function ValuationModelSection({
                   </th>
                   <td colSpan={3}>
                     <SdSelect
-                      value={settings.sdLevels.spread}
+                      value={shownSdLevels.spread}
                       options={SD_SPREAD_OPTIONS}
                       text={(v) => `± ${v} SD`}
-                      onChange={(v) => setLocal((s) => ({ ...s, sdLevels: { ...settings.sdLevels, spread: v } }))}
+                      onChange={(v) => setSdLevels({ spread: v })}
                       label="Bear / Bull spread (SD)"
                     />{" "}
-                    <small>{sdLevelsText(settings.sdLevels)}</small>
+                    <small>{sdLevelsText(shownSdLevels)}</small>
+                  </td>
+                </tr>
+                <tr className="vm-ro">
+                  <td colSpan={4}>
+                    <small>
+                      {sdScope === "amc"
+                        ? ownSdLevels
+                          ? `${amcShort} has its own levels (${sdLevelsText(ownSdLevels)}); the default is ${sdLevelsText(settings.sdLevels)}. `
+                          : `${amcShort} follows the default (${sdLevelsText(settings.sdLevels)}); changing the levels here gives it its own. `
+                        : `The default for every AMC without its own levels${
+                            sdOwnList.length ? `; own levels: ${sdOwnList.map(([n, l]) => `${n} ${sdLevelsText(l)}`).join(", ")}` : ""
+                          }. `}
+                      Saved for everyone with Save as default.
+                    </small>
+                    {sdScope === "amc" && ownSdLevels && (
+                      <>
+                        {" "}
+                        <button type="button" className="rounded-md border px-2 py-0.5 text-xs" onClick={clearOwnSdLevels}>
+                          Back to default
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
                 <tr className="vm-grp">
