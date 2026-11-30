@@ -62,12 +62,13 @@ async function computeFigures(requested: string): Promise<{ data: WeeklyReportDa
   const listedRaw = await getJson<{ amcs: { id: number; slug: string; overviewName: string }[] }>("/api/listed-amcs");
   const nippon = listedRaw.amcs.find((a) => a.slug === "nippon-india-mutual-fund");
   const rangeFrom = addDaysToDateString(getFiscalQuarterBounds(requested).start, -460);
-  const [correlations, range, targetYear, flows, sipQuarterly] = await Promise.all([
+  const [correlations, range, targetYear, flows, sipQuarterly, peOverrides] = await Promise.all([
     getJson<RawReportInputs["correlations"]>(`/api/amc-stock-correlations${nippon ? `?blendGoldSilverAmcIds=${nippon.id}` : ""}`),
     getJson<{ rows: RawReportInputs["industryRange"] }>(`/api/aum-history-range?from=${rangeFrom}&to=${requested}`),
     getJson<{ fiscalYear: number }>("/api/amc-analytics/target-year"),
     getJson<{ points: RawReportInputs["flows"] }>("/api/industry-monthly-flows"),
     getJson<{ amcs: RawReportInputs["sipQuarterly"] }>("/api/sip-quarterly"),
+    getJson<{ overrides: NonNullable<RawReportInputs["peOverrides"]> }>("/api/amc-analytics/pe-overrides"),
   ]);
   const perAmc: RawReportInputs["perAmc"] = {};
   for (const a of listedRaw.amcs) {
@@ -79,7 +80,16 @@ async function computeFigures(requested: string): Promise<{ data: WeeklyReportDa
     perAmc[a.slug] = { inputs, valuation, score };
   }
   const data = buildWeeklyReportData(
-    { listed: listedRaw.amcs, correlations, industryRange: range.rows, targetFy: targetYear.fiscalYear, flows: flows.points, sipQuarterly: sipQuarterly.amcs, perAmc },
+    {
+      listed: listedRaw.amcs,
+      correlations,
+      industryRange: range.rows,
+      targetFy: targetYear.fiscalYear,
+      peOverrides: peOverrides.overrides,
+      flows: flows.points,
+      sipQuarterly: sipQuarterly.amcs,
+      perAmc,
+    },
     requested,
     new Date().toISOString()
   );

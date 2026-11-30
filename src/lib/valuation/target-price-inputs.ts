@@ -3,10 +3,22 @@
 
 import type { StockCorrelationDefaults } from "../amc-stock/correlation-defaults";
 import type { AmcStockCorrelationEntry } from "../amc-stock/correlation-summary";
+import { fitHistoryWindow, savedFitView } from "../amc-stock/fit-section-inputs";
 import type { RangeOption } from "../aum/date-range";
+import type { PeOverride } from "./pe-overrides";
 import { withLiveValuationPoint } from "./provisional";
 import type { TargetPriceInputs, TargetPriceManual } from "./target-price";
-import { DEFAULT_BEST_FIT_AUM_DAYS, DEFAULT_BEST_FIT_AUM_PCT, DEFAULT_VALUATION_RATIO_DAYS, DEFAULT_VALUATION_WEIGHTS, type ValuationWeights } from "./valuation-settings";
+import {
+  DEFAULT_BEST_FIT_AUM_DAYS,
+  DEFAULT_BEST_FIT_AUM_PCT,
+  DEFAULT_BEST_FIT_BASIS,
+  DEFAULT_VALUATION_RATIO_DAYS,
+  DEFAULT_VALUATION_SD_LEVELS,
+  DEFAULT_VALUATION_WEIGHTS,
+  type BestFitBasis,
+  type ValuationSdLevels,
+  type ValuationWeights,
+} from "./valuation-settings";
 
 export interface ValuationSettings {
   ratioRange: RangeOption;
@@ -16,11 +28,15 @@ export interface ValuationSettings {
   bestFitMaDays: number;
   bestFitAumDays: number;
   bestFitAumPct: number;
+  /** Where Best fit's Bear / Bull come from: AUM −/+ % (as always) or the Regression tab's Model SD bands. */
+  bestFitBasis: BestFitBasis;
   /** Each AMC's typed AUM (₹ Cr) for the Custom choice. */
   ratioCustomAum: Record<string, number>;
   bestFitCustomAum: Record<string, number>;
   /** The Average's weight (%) per method, shared like the rest. */
   weights: ValuationWeights;
+  /** Where Bear / Base / Bull sit in SDs, one setting for every SD-based method. */
+  sdLevels: ValuationSdLevels;
 }
 
 /** The settings the Valuation Model uses: unsaved picks over the saved defaults over the built-in ones. */
@@ -36,6 +52,8 @@ export function resolveValuationSettings(defaults: StockCorrelationDefaults | un
     ratioCustomAum: { ...defaults?.valuationRatioCustomAum, ...local.ratioCustomAum },
     bestFitCustomAum: { ...defaults?.bestFitCustomAum, ...local.bestFitCustomAum },
     weights: local.weights ?? defaults?.valuationWeights ?? DEFAULT_VALUATION_WEIGHTS,
+    sdLevels: local.sdLevels ?? defaults?.valuationSdLevels ?? DEFAULT_VALUATION_SD_LEVELS,
+    bestFitBasis: local.bestFitBasis ?? defaults?.valuationBestFitBasis ?? DEFAULT_BEST_FIT_BASIS,
   };
 }
 
@@ -55,6 +73,9 @@ export function buildTargetPriceInputs({
   manual,
   valuationPoints,
   cmpInr,
+  bandRange,
+  modelSd,
+  peOverride,
 }: {
   entry: AmcStockCorrelationEntry;
   defaults: StockCorrelationDefaults;
@@ -63,7 +84,27 @@ export function buildTargetPriceInputs({
   manual: TargetPriceManual;
   valuationPoints: ValuationSeriesPoint[];
   cmpInr: number | null;
+  /**
+   * The window the PE / Mcap-Sales charts show (AMC Analytics passes its
+   * Valuation range). Omitted (the weekly report), the saved Ratio /
+   * Regression period, which the charts open on.
+   */
+  bandRange?: RangeOption;
+  /**
+   * The Regression sub tab's period and moving average (its toolbar, live
+   * in AMC Analytics), for Best fit on Model SD. Omitted (the weekly
+   * report), its saved view.
+   */
+  modelSd?: { range: RangeOption; maDays: number };
+  /**
+   * AMC Analytics' own PE multiples for this AMC (pe-overrides.ts). The PE
+   * row uses these, else the PE band at the SD setting -- never the
+   * Fortnightly tab's typed PEs in `manual`.
+   */
+  peOverride?: PeOverride | null;
 }): TargetPriceInputs {
+  const fitView = savedFitView(defaults);
+  const points = withLiveValuationPoint(valuationPoints, entry.stockPriceSeries.at(-1), entry.stockPriceSeries);
   return {
     aumHistory: entry.aumHistory,
     stockPriceSeries: entry.stockPriceSeries,
@@ -77,10 +118,14 @@ export function buildTargetPriceInputs({
     extraLagDays: defaults.extraLagDays,
     bestFitAumDays: settings.bestFitAumDays,
     bestFitAumPct: settings.bestFitAumPct,
-    manual,
-    mcapSalesSeries: withLiveValuationPoint(valuationPoints, entry.stockPriceSeries.at(-1), entry.stockPriceSeries).flatMap((p) =>
-      p.mcapToSales === null ? [] : [{ date: p.date, value: p.mcapToSales }]
-    ),
+    bestFitBasis: settings.bestFitBasis,
+    modelSd: modelSd ?? { range: fitView.range, maDays: fitView.maDays },
+    manual: { ...manual, targetPeBear: peOverride?.bear ?? null, targetPeBase: peOverride?.base ?? null, targetPeBull: peOverride?.bull ?? null },
+    mcapSalesSeries: points.flatMap((p) => (p.mcapToSales === null ? [] : [{ date: p.date, value: p.mcapToSales }])),
+    peSeries: points.flatMap((p) => (p.pe === null ? [] : [{ date: p.date, value: p.pe }])),
+    bandRange: bandRange ?? fitView.range,
+    bandAllFrom: fitHistoryWindow(entry)?.from ?? null,
+    sdLevels: settings.sdLevels,
     cmpInr,
     weights: settings.weights,
   };

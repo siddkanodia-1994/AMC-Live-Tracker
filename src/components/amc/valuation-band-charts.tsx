@@ -4,7 +4,8 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
-import { computeRangeCutoffDate, filterByCutoff, RANGE_OPTIONS, type RangeOption } from "@/lib/aum/date-range";
+import { allRangeLabel, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
+import { cappedRangeCutoff, filterByCutoff, RANGE_OPTIONS, type RangeOption } from "@/lib/aum/date-range";
 import { computeBands, formatDayMonthYear, niceYAxis, rangeTicks, VALUATION_BAND_DEFAULT_RANGE, type Bands } from "@/lib/valuation/bands";
 import type { ValuationPoint } from "@/lib/valuation/store";
 import { withLiveValuationPoint, type PriceClose } from "@/lib/valuation/provisional";
@@ -90,23 +91,30 @@ function ValuationBandChart({
   label,
   companyName,
   range,
+  allWindow,
 }: {
   points: ValuationPoint[];
   metric: Metric;
   label: string;
   companyName: string;
   range: RangeOption;
+  /** When set (AMC Analytics), All starts here instead of at the first PE day. */
+  allWindow?: FitHistoryWindow | null;
 }) {
+  const allFrom = allWindow?.from ?? null;
   const view = useMemo(() => {
     const all: ChartRow[] = points.flatMap((p) => (p[metric] === null ? [] : [{ date: p.date, value: p[metric]! }]));
-    const rows = filterByCutoff(all, computeRangeCutoffDate(all, range));
+    // With a Ratio / Regression window (AMC Analytics), no period reaches back
+    // past it: All, and 4Y while that history is shorter, start where it does.
+    const { cutoff, capped } = cappedRangeCutoff(all, range, allFrom);
+    const rows = filterByCutoff(all, cutoff);
     const bands = computeBands(rows.map((r) => r.value));
     const ticks = rangeTicks(rows.map((r) => r.date), range);
     const yAxis = bands ? niceYAxis(rows.map((r) => r.value), bands) : null;
-    return { rows, bands, ticks, yAxis, tickLabelByDate: new Map(ticks.map((t) => [rows[t.index].date, t.label])) };
-  }, [points, metric, range]);
+    return { rows, bands, ticks, yAxis, capped, tickLabelByDate: new Map(ticks.map((t) => [rows[t.index].date, t.label])) };
+  }, [points, metric, range, allFrom]);
 
-  const { rows, bands, ticks, yAxis, tickLabelByDate } = view;
+  const { rows, bands, ticks, yAxis, capped, tickLabelByDate } = view;
   if (!bands || !yAxis) {
     return <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">Not enough {label} data for this range.</div>;
   }
@@ -122,7 +130,7 @@ function ValuationBandChart({
   return (
     <div className="space-y-2 rounded-lg border bg-card p-4">
       <p className="text-center text-sm text-foreground/80">
-        {companyName} | {label} – {range === "all" ? "all history" : `last ${rangeLabel}`} ({span})
+        {companyName} | {label} – {capped && allWindow ? `last ${allWindow.years.toFixed(1)}Y` : range === "all" ? "all history" : `last ${rangeLabel}`} ({span})
       </p>
       <div className="flex flex-wrap justify-center gap-1.5">
         {chips.map((c) => (
@@ -193,7 +201,7 @@ function ValuationBandChart({
   );
 }
 
-function ValuationRangeToggle({ value, onChange }: { value: RangeOption; onChange: (v: RangeOption) => void }) {
+function ValuationRangeToggle({ value, onChange, allLabel }: { value: RangeOption; onChange: (v: RangeOption) => void; allLabel?: string }) {
   // Same look as the tab's own ButtonGroup controls.
   return (
     <div className="flex items-center gap-1.5" role="group" aria-label="Valuation range">
@@ -209,7 +217,7 @@ function ValuationRangeToggle({ value, onChange }: { value: RangeOption; onChang
               : "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
           }
         >
-          {o.label}
+          {o.value === "all" && allLabel ? allLabel : o.label}
         </button>
       ))}
     </div>
@@ -222,6 +230,10 @@ export function ValuationBandCharts({
   onSlugChange,
   showUpload = true,
   priceSeries,
+  followRange,
+  allWindow,
+  range: controlledRange,
+  onRangeChange,
 }: {
   slug: string;
   // The 8 listed AMCs, labelled by company name. Picking one calls
@@ -235,6 +247,16 @@ export function ValuationBandCharts({
   // latest price-updated day is re-priced at it, so the bands' last point
   // moves with the market. Omitted, the server's daily fill is shown as is.
   priceSeries?: PriceClose[];
+  // AMC Analytics only: the Ratio / Regression period, which these charts
+  // follow (a pick on the Valuation range holds until that period changes),
+  // and that tab's All window, so All here covers the same dates and its
+  // button shows the years. Omitted (Stock Correlation), nothing changes.
+  followRange?: RangeOption;
+  allWindow?: FitHistoryWindow | null;
+  // Optional: the period held by the caller (AMC Analytics' Valuation Model,
+  // whose Target Price bands use the same window). Given, it wins.
+  range?: RangeOption;
+  onRangeChange?: (v: RangeOption) => void;
 }) {
   const { data, error, isLoading } = useAmcValuation(slug);
   const points = useMemo(
@@ -242,7 +264,11 @@ export function ValuationBandCharts({
     [data, priceSeries]
   );
   // Kept across AMC switches: this component stays mounted, only `slug` changes.
-  const [range, setRange] = useState<RangeOption>(DEFAULT_RANGE);
+  const [ownRange, setOwnRange] = useState<RangeOption>(DEFAULT_RANGE);
+  const [picked, setPicked] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
+  const range = controlledRange ?? (followRange === undefined ? ownRange : picked && picked.under === followRange ? picked.range : followRange);
+  const setRange = (v: RangeOption) =>
+    onRangeChange ? onRangeChange(v) : followRange === undefined ? setOwnRange(v) : setPicked({ range: v, under: followRange });
 
   let body: React.ReactNode;
   if (isLoading) {
@@ -263,8 +289,8 @@ export function ValuationBandCharts({
   } else {
     body = (
       <div className="grid gap-4 lg:grid-cols-2">
-        <ValuationBandChart points={points} metric="pe" label="TTM PE (x)" companyName={data.companyName} range={range} />
-        <ValuationBandChart points={points} metric="mcapToSales" label="Mcap / Sales (x)" companyName={data.companyName} range={range} />
+        <ValuationBandChart points={points} metric="pe" label="TTM PE (x)" companyName={data.companyName} range={range} allWindow={allWindow} />
+        <ValuationBandChart points={points} metric="mcapToSales" label="Mcap / Sales (x)" companyName={data.companyName} range={range} allWindow={allWindow} />
       </div>
     );
   }
@@ -291,7 +317,7 @@ export function ValuationBandCharts({
               ))}
             </select>
           </div>
-          <ValuationRangeToggle value={range} onChange={setRange} />
+          <ValuationRangeToggle value={range} onChange={setRange} allLabel={allWindow ? allRangeLabel(allWindow) : undefined} />
         </div>
       </div>
       {data?.staleSince && (

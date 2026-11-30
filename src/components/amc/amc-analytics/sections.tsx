@@ -29,13 +29,16 @@ import { DEFAULT_TARGET_FY, fyLabel, manualForTargetYear, targetYearOptions, typ
 import { getFiscalYearAndQuarter } from "@/lib/aum/report-period";
 import { getIstDateString } from "@/lib/utils/date";
 import type { AmcAnalyticsField, AmcAnalyticsInputs, AmcAnalyticsManual } from "@/lib/aum/amc-analytics-inputs";
-import { saveAmcInput, saveValuationEstimate, saveValuationTargetFy, useValuationTargetFy } from "@/hooks/use-amc-analytics-inputs";
+import { saveAmcInput, savePeOverride, saveValuationEstimate, saveValuationTargetFy, usePeOverrides, useValuationTargetFy } from "@/hooks/use-amc-analytics-inputs";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
 import { computeRatioLadder, RATIO_LADDER_SDS, type RatioLadder } from "@/lib/valuation/ratio-ladder";
-import { computeTargetPrices, SCENARIO_KEYS, type TargetPriceTable, type ValuationMethodKey } from "@/lib/valuation/target-price";
+import { computeTargetPrices, SCENARIO_KEYS, type Scenario, type TargetPriceTable, type ValuationMethodKey } from "@/lib/valuation/target-price";
 import { buildTargetPriceInputs, resolveValuationSettings, type ValuationSettings } from "@/lib/valuation/target-price-inputs";
 import {
+  allRangeLabel,
+  fitHistoryWindow,
   liveFairValueAum,
+  longerThanDataNote,
   predictorStartAum,
   savedFitView,
   savedPredictorInput,
@@ -49,8 +52,13 @@ import {
   MAX_VALUATION_AVG_DAYS,
   MIN_VALUATION_AVG_DAYS,
   RATIO_TODAY_AUM_OPTIONS,
+  SD_BASE_OPTIONS,
+  SD_SPREAD_OPTIONS,
+  sdLevelsText,
+  sdLevelText,
   VALUATION_AUM_DAYS_OPTIONS,
   VALUATION_WEIGHT_OPTIONS,
+  type ValuationSdLevels,
   type ValuationWeights,
 } from "@/lib/valuation/valuation-settings";
 
@@ -434,7 +442,21 @@ function savedAtText(iso: string): string {
 // Ratio and Regression's shared Range / Moving avg / toggles and their
 // "Save as default", pinned under the page top while scrolling so it stays
 // beside whichever chart is in view.
-function FitToolbar({ controls, showAumOnly, levelsTitle }: { controls: FitControls; showAumOnly: boolean; levelsTitle: string }) {
+function FitToolbar({
+  controls,
+  showAumOnly,
+  levelsTitle,
+  allLabel,
+  note,
+}: {
+  controls: FitControls;
+  showAumOnly: boolean;
+  levelsTitle: string;
+  /** The All button's text: "All · 3.9Y", the years of this AMC's Ratio / Regression history. */
+  allLabel: string;
+  /** Shown when the period reaches back past the data (4Y today): "Only 3.9Y of data: showing all of it". */
+  note: string | null;
+}) {
   // Pins just under the dashboard's own sticky page header, whose height
   // changes when it wraps on narrow screens (ResizeObserver reports it once
   // on observe, then on every change).
@@ -461,10 +483,11 @@ function FitToolbar({ controls, showAumOnly, levelsTitle }: { controls: FitContr
                 : "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
             }
           >
-            {o.label}
+            {o.value === "all" ? allLabel : o.label}
           </button>
         ))}
       </div>
+      {note && <span className="text-xs text-muted-foreground">{note}</span>}
       <label htmlFor="aa-fit-ma" className="flex items-center gap-1.5 text-xs text-muted-foreground">
         Moving avg (days)
         <input
@@ -542,6 +565,8 @@ export function RatioSection({
         controls={controls}
         showAumOnly
         levelsTitle="Corr/R² use the two series' raw values directly instead of their day-over-day % change"
+        allLabel={allRangeLabel(fitHistoryWindow(entry))}
+        note={longerThanDataNote(range, fitHistoryWindow(entry))}
       />
       <div className="aa-reused">
         <AsideCard
@@ -680,6 +705,8 @@ export function RegressionSection({
       <FitToolbar
         controls={controls}
         showAumOnly={false}
+        allLabel={allRangeLabel(fitHistoryWindow(entry))}
+        note={longerThanDataNote(range, fitHistoryWindow(entry))}
         levelsTitle="On: Price regressed on the AUM MA level. Off: the daily % change in the raw share price regressed on the daily % change in the AUM MA, with the target at live AUM vs its 45-day average"
       />
       <div className="aa-reused">
@@ -888,26 +915,56 @@ function RatioLadderPanel({
 }
 
 // ── Valuation Model: band charts, then the 4-method Target Price table ───
-const METHOD_ROWS: { key: ValuationMethodKey; name: string; how: (t: TargetPriceTable, s: ValuationSettings, fy: number) => string }[] = [
+const METHOD_ROWS: {
+  key: ValuationMethodKey;
+  name: string;
+  /** `bandText`: the PE / Mcap-Sales bands' window, e.g. "3Y" or "All · 3.9Y". */
+  how: (t: TargetPriceTable, s: ValuationSettings, fy: number, bandText: string) => string;
+}[] = [
   {
     key: "ratio",
     name: "Ratio",
     how: (t, s) =>
-      `Price ÷ ${dayText(s.ratioHistoryDays)} equity AUM (${rangeText(s.ratioRange)}${t.ratioFit ? `, ${t.ratioFit.sessions} sessions` : ""}): −1 SD / Mean / +1 SD × today's ${dayText(s.ratioTodayDays)} AUM (₹${formatLedgerInr(t.ratioAumCr)} Cr)`,
+      `Price ÷ ${dayText(s.ratioHistoryDays)} equity AUM (${rangeText(s.ratioRange)}${t.ratioFit ? `, ${t.ratioFit.sessions} sessions` : ""}): ${sdLevelsText(t.sdLevels)} × today's ${dayText(s.ratioTodayDays)} AUM (₹${formatLedgerInr(t.ratioAumCr)} Cr)`,
   },
   {
     key: "bestFit",
     name: "Best fit line",
     how: (t, s) =>
-      `Line fitted on ${rangeText(s.bestFitRange)} with ${dayText(s.bestFitMaDays)} AUM${t.bestFitLine ? ` (R² ${t.bestFitLine.r2.toFixed(2)}, ${t.bestFitLine.sessions} sessions)` : ""}, read at ${dayText(s.bestFitAumDays)} AUM (₹${formatLedgerInr(t.bestFitAumCr)} Cr) −${s.bestFitAumPct}% / as is / +${s.bestFitAumPct}%`,
+      t.bestFitBasis === "modelSd" && t.bestFitModel
+        ? `Regression tab's line (${rangeText(t.bestFitModel.range)}, ${dayText(t.bestFitModel.maDays)} AUM${t.bestFitLine ? `, R² ${t.bestFitLine.r2.toFixed(2)}, ${t.bestFitLine.sessions} sessions` : ""}): Share price ÷ Model ${sdLevelsText(t.sdLevels)} × today's model value (₹${formatLedgerInr(t.bestFitModel.modelValue)}), its Model Ratio Analysis`
+        : `Line fitted on ${rangeText(s.bestFitRange)} with ${dayText(s.bestFitMaDays)} AUM${t.bestFitLine ? ` (R² ${t.bestFitLine.r2.toFixed(2)}, ${t.bestFitLine.sessions} sessions)` : ""}, read at ${dayText(s.bestFitAumDays)} AUM (₹${formatLedgerInr(t.bestFitAumCr)} Cr) −${s.bestFitAumPct}% / as is / +${s.bestFitAumPct}%`,
   },
   {
     key: "pe",
     name: "PE",
-    how: (_t, _s, fy) => `${fyLabel(fy)}E PAT × target PE ÷ shares, discounted 2 periods (${fyLabel(fy - 1)}, ${fyLabel(fy - 2)} rates)`,
+    how: (t, _s, fy, bandText) =>
+      `${fyLabel(fy)}E PAT × target PE (${multipleSourceText(t.peMultiples, t.peFromBand, t.sdLevels, bandText, 1, "override")}) ÷ shares, discounted 2 periods (${fyLabel(fy - 1)}, ${fyLabel(fy - 2)} rates)`,
   },
-  { key: "mcapSales", name: "Mcap / Sales", how: (_t, _s, fy) => `${fyLabel(fy)}E revenue × Mcap / Sales ÷ shares, discounted 2 periods` },
+  {
+    key: "mcapSales",
+    name: "Mcap / Sales",
+    how: (t, _s, fy, bandText) =>
+      `${fyLabel(fy)}E revenue × Mcap / Sales (${multipleSourceText(t.mcapSalesMultiples, t.mcapSalesFromBand, t.sdLevels, bandText, 1, "typed")}) ÷ shares, discounted 2 periods`,
+  },
 ];
+
+/** "override 35 / 40 / 45x", "chart band −1 SD / Mean / +1 SD over 3Y (36.9 / 40.6 / 44.3x)", or a mix. */
+function multipleSourceText(
+  multiples: Scenario,
+  fromBand: Record<ScenarioKey, boolean>,
+  levels: ValuationSdLevels,
+  bandText: string,
+  dp: number,
+  typedWord: string
+): string {
+  const keys = SCENARIO_KEYS.filter((k) => multiples[k] !== null);
+  if (keys.length === 0) return "no band data";
+  const values = `${keys.map((k) => multiples[k]!.toFixed(dp)).join(" / ")}x`;
+  if (keys.every((k) => !fromBand[k])) return `${typedWord} ${values}`;
+  if (keys.every((k) => fromBand[k])) return `chart band ${sdLevelsText(levels)} over ${bandText}: ${values}`;
+  return `${typedWord} where entered, else the chart band over ${bandText}: ${values}`;
+}
 
 function dayText(days: number): string {
   return days === CUSTOM_AUM_DAYS ? "custom" : days === 0 ? "live" : `${days}D-avg`;
@@ -1145,7 +1202,9 @@ function ScenarioValuationTable({
   editable,
   saveField,
   multiples,
-  band,
+  fromBand,
+  overrides,
+  saveOverride,
   targetFy,
   saveEstimate,
 }: {
@@ -1157,19 +1216,26 @@ function ScenarioValuationTable({
   saveField: (field: AmcAnalyticsField, value: number | null) => Promise<void>;
   targetFy: number;
   saveEstimate: (kind: EstimateKind, value: number | null) => Promise<void>;
-  /** Mcap / Sales only: the multiple each scenario uses (typed, else the chart band). */
+  /** The multiple each scenario uses (typed, else the chart band at the SD levels), as the Target Price table does. */
   multiples?: Record<ScenarioKey, number | null>;
-  band?: { mean: number; sd: number } | null;
+  /** Which of those came from the band (shown grey, as the placeholder). */
+  fromBand?: Record<ScenarioKey, boolean>;
+  /**
+   * PE only: AMC Analytics' own overrides, shown in the cells and saved to
+   * them (shared by everyone) instead of the Fortnightly tab's typed PEs.
+   */
+  overrides?: Record<ScenarioKey, number | null>;
+  saveOverride?: (key: ScenarioKey, value: number | null) => Promise<void>;
 }) {
   const isPe = kind === "pe";
   const [t0, t1, t2] = [fyLabel(targetFy), fyLabel(targetFy - 1), fyLabel(targetFy - 2)];
   const earnings = isPe ? m.patFy28eCr : m.revenueFy28eCr;
-  const v = computeValuationBlock(
-    isPe
-      ? m
-      : { ...m, patFy28eCr: m.revenueFy28eCr, targetPeBear: multiples?.bear ?? null, targetPeBase: multiples?.base ?? null, targetPeBull: multiples?.bull ?? null },
-    cmpInr
-  );
+  const used = {
+    targetPeBear: multiples?.bear ?? null,
+    targetPeBase: multiples?.base ?? null,
+    targetPeBull: multiples?.bull ?? null,
+  };
+  const v = computeValuationBlock(isPe ? { ...m, ...used } : { ...m, patFy28eCr: m.revenueFy28eCr, ...used }, cmpInr);
   const perShare = earnings !== null && m.noOfSharesCr ? earnings / m.noOfSharesCr : null;
   const multipleFields = isPe
     ? (["targetPeBear", "targetPeBase", "targetPeBull"] as const)
@@ -1207,18 +1273,19 @@ function ScenarioValuationTable({
           <tr className="vs-mult">
             <th scope="row">{isPe ? "PE (x)" : "Mcap / Sales (x)"}</th>
             {multipleFields.map((f, i) => {
-              const bandValue = !isPe && band ? band.mean + (i - 1) * band.sd : null;
-              const value = m[f];
+              const key = SCENARIO_KEYS[i];
+              const bandValue = fromBand?.[key] ? (multiples?.[key] ?? null) : null;
+              const value = isPe ? (overrides?.[key] ?? null) : m[f];
               return (
                 <td key={f} className={editable ? "vs-in" : undefined}>
                   {editable ? (
                     <SavedNumberInput
                       value={value}
-                      onSave={(x) => saveField(f, x)}
+                      onSave={(x) => (isPe && saveOverride ? saveOverride(key, x) : saveField(f, x))}
                       ariaLabel={`${isPe ? "PE" : "Mcap / Sales"} ${SCENARIO_KEYS[i]}`}
                       decimals={isPe ? 2 : 1}
                       placeholder={bandValue === null ? "—" : bandValue.toFixed(1)}
-                      muted={!isPe && value === null}
+                      muted={value === null}
                     />
                   ) : (
                     (value ?? bandValue)?.toFixed(isPe ? 0 : 1) ?? "—"
@@ -1267,6 +1334,8 @@ export function ValuationModelSection({
   onSlugChange,
   cmpInr,
   cmpIsLive,
+  fitRange,
+  fitMaDays,
 }: {
   slug: string;
   entry: AmcStockCorrelationEntry | undefined;
@@ -1278,11 +1347,30 @@ export function ValuationModelSection({
   /** Today's live price when there is one, else the snapshot's close (see the shell). */
   cmpInr: number | null;
   cmpIsLive: boolean;
+  /** Ratio / Regression's period: the PE and Mcap / Sales charts follow it (All = the same history). */
+  fitRange: RangeOption;
+  /** The Regression sub tab's moving average (with fitRange: Best fit on Model SD uses that tab's line). */
+  fitMaDays: number;
 }) {
   const { data: valuation } = useAmcValuation(slug);
+  const fitWindow = useMemo(() => fitHistoryWindow(entry), [entry]);
   const [local, setLocal] = useState<Partial<ValuationSettings>>({});
   const [saving, setSaving] = useState(false);
-  const settings = useMemo(() => resolveValuationSettings(defaults, local), [defaults, local]);
+  // Target Price's Ratio and Best fit periods follow the period above (Ratio /
+  // Regression). While that is on its saved setting they show their own saved
+  // periods, so the tab opens on exactly what Saturday's report uses; a pick
+  // here holds until the period above changes.
+  const [periodPicks, setPeriodPicks] = useState<{ ratio?: RangeOption; bestFit?: RangeOption }>({});
+  const [picksFor, setPicksFor] = useState(fitRange);
+  if (picksFor !== fitRange) {
+    setPicksFor(fitRange);
+    setPeriodPicks({});
+  }
+  const savedPeriods = resolveValuationSettings(defaults);
+  const onSavedFitRange = fitRange === savedFitView(defaults).range;
+  const ratioRange = periodPicks.ratio ?? (onSavedFitRange ? savedPeriods.ratioRange : fitRange);
+  const bestFitRange = periodPicks.bestFit ?? (onSavedFitRange ? savedPeriods.bestFitRange : fitRange);
+  const settings = useMemo(() => resolveValuationSettings(defaults, { ...local, ratioRange, bestFitRange }), [defaults, local, ratioRange, bestFitRange]);
   const ratioCustomCr = settings.ratioCustomAum[slug] ?? null;
   const bestFitCustomCr = settings.bestFitCustomAum[slug] ?? null;
   const sheetForSlug = inputs && inputs.slug === slug ? inputs : undefined;
@@ -1295,12 +1383,39 @@ export function ValuationModelSection({
     [sheetForSlug, targetFy]
   );
 
+  // The PE / Mcap-Sales charts' period: follows Ratio / Regression's; a pick
+  // on their Valuation range holds until that period changes. The Target
+  // Price's PE and Mcap / Sales bands are measured over this same window.
+  const [chartPick, setChartPick] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
+  const chartRange = chartPick && chartPick.under === fitRange ? chartPick.range : fitRange;
+  const bandWindowText = (t: TargetPriceTable) => (t.bandWindow.capped ? allRangeLabel(fitWindow) : rangeText(t.bandWindow.range));
+  // AMC Analytics' own PE multiples (overrides of the PE band), shared by everyone.
+  const { data: peData } = usePeOverrides();
+  const peOverride = peData?.overrides[slug] ?? null;
+  async function savePe(key: ScenarioKey, value: number | null) {
+    try {
+      await savePeOverride(slug, key, value);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    }
+  }
+
   const table = useMemo(() => {
     if (!entry || !defaults || !yearManual) return null;
     return computeTargetPrices(
-      buildTargetPriceInputs({ entry, defaults, settings, manual: yearManual, valuationPoints: valuation?.points ?? [], cmpInr })
+      buildTargetPriceInputs({
+        entry,
+        defaults,
+        settings,
+        manual: yearManual,
+        valuationPoints: valuation?.points ?? [],
+        cmpInr,
+        bandRange: chartRange,
+        modelSd: { range: fitRange, maDays: fitMaDays },
+        peOverride,
+      })
     );
-  }, [entry, defaults, yearManual, valuation, settings, cmpInr]);
+  }, [entry, defaults, yearManual, valuation, settings, cmpInr, chartRange, fitRange, fitMaDays, peOverride]);
 
   // Picking Custom starts this AMC's box at the AUM the previous choice gave.
   const pickRatioDays = (v: number) =>
@@ -1367,6 +1482,8 @@ export function ValuationModelSection({
           valuationRatioCustomAum: customToSave(settings.ratioCustomAum, settings.ratioTodayDays, table?.ratioAumCr),
           bestFitCustomAum: customToSave(settings.bestFitCustomAum, settings.bestFitAumDays, table?.bestFitAumCr),
           valuationWeights: settings.weights,
+          valuationSdLevels: settings.sdLevels,
+          valuationBestFitBasis: settings.bestFitBasis,
         }),
       });
       if (!res.ok) {
@@ -1385,7 +1502,6 @@ export function ValuationModelSection({
 
   const m = yearManual;
   const editable = !!sheetForSlug;
-  const band = table?.mcapSalesBand ?? null;
   const currentFy = getFiscalYearAndQuarter(getIstDateString()).fy;
   // Flagged only for an AMC that is otherwise set up (shares entered), so
   // the ones with no valuation inputs at all look as they always have.
@@ -1424,7 +1540,19 @@ export function ValuationModelSection({
               </p>
             )}
             <AlignedScenarioGrid>
-              <ScenarioValuationTable kind="pe" manual={m} cmpInr={cmpInr} editable={editable} saveField={saveField} targetFy={targetFy} saveEstimate={saveEstimate} />
+              <ScenarioValuationTable
+                kind="pe"
+                manual={m}
+                cmpInr={cmpInr}
+                editable={editable}
+                saveField={saveField}
+                targetFy={targetFy}
+                saveEstimate={saveEstimate}
+                multiples={table?.peMultiples}
+                fromBand={table?.peFromBand}
+                overrides={peOverride ?? { bear: null, base: null, bull: null }}
+                saveOverride={savePe}
+              />
               <ScenarioValuationTable
                 kind="mcapSales"
                 manual={m}
@@ -1434,20 +1562,32 @@ export function ValuationModelSection({
                 targetFy={targetFy}
                 saveEstimate={saveEstimate}
                 multiples={table?.mcapSalesMultiples}
-                band={band}
+                fromBand={table?.mcapSalesFromBand}
               />
             </AlignedScenarioGrid>
           </>
         )}
         <p className="aa-note" style={{ padding: "0 12px 12px" }}>
-          Blue cells save straight away, to the same stored figures the Fortnightly AMC Update tab shows. Grey Mcap / Sales multiples are the
-          chart&apos;s 3Y −1 SD / Mean / +1 SD; type to override, clear to go back to the band. Target Price Current is the PE / Mcap / Sales row
-          of the Target Price table below. Upsides use today&apos;s price (the last close outside market hours).
+          Blue cells save straight away, to the same stored figures the Fortnightly AMC Update tab shows, except the PE multiples: those are AMC
+          Analytics&apos; own overrides (shared by everyone; the Fortnightly tab keeps its own PEs). Grey multiples come from the PE / Mcap /
+          Sales chart band ({table ? bandWindowText(table) : "the charts' window"}) at the Target Price SD levels (
+          {table ? sdLevelsText(table.sdLevels) : "−1 SD / Mean / +1 SD"}); type to override, clear to go back to the band. Target Price Current is
+          the PE / Mcap / Sales row of the Target Price table below. Upsides use today&apos;s price (the last close outside market hours).
         </p>
       </section>
 
       <div className="aa-reused">
-        <ValuationBandCharts slug={slug} amcOptions={amcOptions} onSlugChange={onSlugChange} showUpload={false} priceSeries={entry?.stockPriceSeries} />
+        <ValuationBandCharts
+          slug={slug}
+          amcOptions={amcOptions}
+          onSlugChange={onSlugChange}
+          showUpload={false}
+          priceSeries={entry?.stockPriceSeries}
+          followRange={fitRange}
+          allWindow={fitWindow}
+          range={chartRange}
+          onRangeChange={(v) => setChartPick({ range: v, under: fitRange })}
+        />
       </div>
 
       <section className="pl-panel vm" aria-label="Target price" style={{ marginTop: 16 }}>
@@ -1481,7 +1621,7 @@ export function ValuationModelSection({
                   <tr key={row.key}>
                     <th scope="row">
                       <b>{row.name}</b>
-                      <small>{row.how(table, settings, targetFy ?? DEFAULT_TARGET_FY)}</small>
+                      <small>{row.how(table, settings, targetFy ?? DEFAULT_TARGET_FY, bandWindowText(table))}</small>
                     </th>
                     <td className="vm-wcol">
                       <WeightSelect
@@ -1526,6 +1666,38 @@ export function ValuationModelSection({
               </thead>
               <tbody>
                 <tr className="vm-grp">
+                  <td colSpan={4}>SD levels · all methods</td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    Base <small>SD from the mean</small>
+                  </th>
+                  <td colSpan={3}>
+                    <SdSelect
+                      value={settings.sdLevels.base}
+                      options={SD_BASE_OPTIONS}
+                      text={sdLevelText}
+                      onChange={(v) => setLocal((s) => ({ ...s, sdLevels: { ...settings.sdLevels, base: v } }))}
+                      label="Base SD level"
+                    />
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">
+                    Bear / Bull <small>± SD around Base</small>
+                  </th>
+                  <td colSpan={3}>
+                    <SdSelect
+                      value={settings.sdLevels.spread}
+                      options={SD_SPREAD_OPTIONS}
+                      text={(v) => `± ${v} SD`}
+                      onChange={(v) => setLocal((s) => ({ ...s, sdLevels: { ...settings.sdLevels, spread: v } }))}
+                      label="Bear / Bull spread (SD)"
+                    />{" "}
+                    <small>{sdLevelsText(settings.sdLevels)}</small>
+                  </td>
+                </tr>
+                <tr className="vm-grp">
                   <td colSpan={4}>Ratio</td>
                 </tr>
                 <tr>
@@ -1533,7 +1705,12 @@ export function ValuationModelSection({
                     Period <small>window for the mean and SD</small>
                   </th>
                   <td colSpan={3}>
-                    <RangeButtons value={settings.ratioRange} onChange={(v) => setLocal((s) => ({ ...s, ratioRange: v }))} label="Ratio period" />
+                    <RangeButtons
+                      value={settings.ratioRange}
+                      onChange={(v) => setPeriodPicks((p) => ({ ...p, ratio: v }))}
+                      label="Ratio period"
+                      allLabel={allRangeLabel(fitWindow)}
+                    />
                   </td>
                 </tr>
                 <tr>
@@ -1574,7 +1751,12 @@ export function ValuationModelSection({
                     Period <small>window the line is fitted on</small>
                   </th>
                   <td colSpan={3}>
-                    <RangeButtons value={settings.bestFitRange} onChange={(v) => setLocal((s) => ({ ...s, bestFitRange: v }))} label="Best fit period" />
+                    <RangeButtons
+                      value={settings.bestFitRange}
+                      onChange={(v) => setPeriodPicks((p) => ({ ...p, bestFit: v }))}
+                      label="Best fit period"
+                      allLabel={allRangeLabel(fitWindow)}
+                    />
                   </td>
                 </tr>
                 <tr>
@@ -1622,6 +1804,31 @@ export function ValuationModelSection({
                     />
                   </td>
                 </tr>
+                <tr>
+                  <th scope="row">
+                    Bear / Bull from <small>AUM −/+ % above, or the Regression tab&apos;s Share price ÷ Model SD</small>
+                  </th>
+                  <td colSpan={3}>
+                    <div className="vm-seg" role="group" aria-label="Best fit Bear / Bull from">
+                      {(
+                        [
+                          ["aumPct", "AUM −/+ %"],
+                          ["modelSd", "Model SD"],
+                        ] as const
+                      ).map(([v, l]) => (
+                        <button key={v} type="button" aria-pressed={settings.bestFitBasis === v} onClick={() => setLocal((s) => ({ ...s, bestFitBasis: v }))}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                    {settings.bestFitBasis === "modelSd" && (
+                      <small>
+                        {" "}
+                        {sdLevelsText(settings.sdLevels)} on the Regression tab&apos;s line ({rangeText(fitRange)} · {dayText(fitMaDays)}); Period, moving avg and AUM above apply on AUM −/+ %
+                      </small>
+                    )}
+                  </td>
+                </tr>
                 <tr className="vm-ro">
                   <td colSpan={4}>
                     <button type="button" className="aa-btn" disabled={saving} onClick={saveSettings}>
@@ -1636,8 +1843,8 @@ export function ValuationModelSection({
         )}
         {table?.bestFitLine && table.bestFitLine.slope < 0 && (
           <p className="aa-warn" style={{ paddingTop: 10 }}>
-            The {rangeText(settings.bestFitRange)} best fit line slopes down for this AMC (R² {table.bestFitLine.r2.toFixed(2)}), so its Bear sits
-            above its Bull: a weak fit for this period.
+            The {rangeText(settings.bestFitRange)} best fit line slopes down for this AMC (R² {table.bestFitLine.r2.toFixed(2)}): a weak fit for
+            this period, so read its Best fit targets with care.
           </p>
         )}
         <p className="aa-note" style={{ padding: "0 12px 12px" }}>
@@ -1712,12 +1919,12 @@ function CustomAumInput({ value, onChange, label }: { value: number | null; onCh
   );
 }
 
-function RangeButtons({ value, onChange, label }: { value: RangeOption; onChange: (v: RangeOption) => void; label: string }) {
+function RangeButtons({ value, onChange, label, allLabel }: { value: RangeOption; onChange: (v: RangeOption) => void; label: string; allLabel?: string }) {
   return (
     <div className="vm-seg" role="group" aria-label={label}>
       {RANGE_OPTIONS.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>
-          {o.label}
+          {o.value === "all" && allLabel ? allLabel : o.label}
         </button>
       ))}
     </div>
@@ -1754,5 +1961,30 @@ function AvgDaysInput({ value, onChange, label }: { value: number; onChange: (v:
         }
       }}
     />
+  );
+}
+
+// One of the Target Price SD settings (Base level or the Bear / Bull spread).
+function SdSelect({
+  value,
+  options,
+  text,
+  onChange,
+  label,
+}: {
+  value: number;
+  options: readonly number[];
+  text: (v: number) => string;
+  onChange: (v: number) => void;
+  label: string;
+}) {
+  return (
+    <select className="vm-sel" aria-label={label} value={value} onChange={(e) => onChange(Number(e.target.value))}>
+      {options.map((o) => (
+        <option key={o} value={o}>
+          {text(o)}
+        </option>
+      ))}
+    </select>
   );
 }

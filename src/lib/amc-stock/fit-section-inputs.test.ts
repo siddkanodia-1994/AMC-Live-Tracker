@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StockCorrelationDefaults } from "./correlation-defaults";
 import type { AmcStockCorrelationEntry } from "./correlation-summary";
 import { DEFAULT_WHAT_IF_AUM_DAYS } from "./aum-what-if";
-import { currentPriceOf, liveFairValueAum, predictorStartAum, savedFitView, savedPredictorInput, savedRegressionConfig, whatIfDaysOf } from "./fit-section-inputs";
+import { allRangeLabel, aumHistoryWindow, currentPriceOf, fitHistoryWindow, longerThanDataNote, liveFairValueAum, predictorStartAum, savedFitView, savedPredictorInput, savedRegressionConfig, whatIfDaysOf } from "./fit-section-inputs";
 
 const ENTRY = {
   slug: "sbi-mutual-fund",
@@ -41,5 +41,43 @@ describe("currentPriceOf", () => {
     expect(currentPriceOf(ENTRY, 530)).toBe(530);
     expect(currentPriceOf(ENTRY, undefined)).toBe(525.15);
     expect(currentPriceOf(undefined, null)).toBeNull();
+  });
+});
+
+describe("fitHistoryWindow", () => {
+  const e = (aum: string, price: string, last: string) =>
+    ({ aumHistory: [{ date: aum, liveAumCr: 1 }], stockPriceSeries: [{ date: price, priceInr: 1 }, { date: last, priceInr: 1 }] }) as unknown as AmcStockCorrelationEntry;
+  it("starts on the first day with both AUM and price (HDFC: AUM and price from 2 Jan 2023)", () => {
+    const w = fitHistoryWindow(e("2023-01-02", "2023-01-02", "2026-11-30"))!;
+    expect({ from: w.from, to: w.to }).toEqual({ from: "2023-01-02", to: "2026-11-30" });
+    expect(allRangeLabel(w)).toBe("All · 3.9Y");
+  });
+  it("starts at listing when the price starts later (SBI listed 21 Jul 2026)", () => {
+    const w = fitHistoryWindow(e("2023-01-02", "2026-07-21", "2026-11-30"))!;
+    expect(w.from).toBe("2026-07-21");
+    expect(allRangeLabel(w)).toBe("All · 0.4Y");
+  });
+  it("falls back to plain All without data", () => {
+    expect(fitHistoryWindow(undefined)).toBeNull();
+    expect(allRangeLabel(null)).toBe("All");
+  });
+});
+
+describe("4Y against the data", () => {
+  const w = { from: "2023-01-02", to: "2026-11-30", years: 3.91 };
+  it("says so when the period reaches back past the data", () => {
+    expect(longerThanDataNote("4y", w)).toBe("Only 3.9Y of data: showing all of it");
+  });
+  it("stays quiet when the data covers the period, and on All", () => {
+    expect(longerThanDataNote("3y", w)).toBeNull();
+    expect(longerThanDataNote("all", w)).toBeNull();
+    expect(longerThanDataNote("4y", null)).toBeNull();
+  });
+  it("covers SBI's short history on 1Y too", () => {
+    expect(longerThanDataNote("1y", { from: "2026-07-21", to: "2026-11-30", years: 0.36 })).toBe("Only 0.4Y of data: showing all of it");
+  });
+  it("aumHistoryWindow spans the daily AUM history, whatever the share price", () => {
+    const e = { aumHistory: [{ date: "2023-01-02" }, { date: "2026-11-30" }], stockPriceSeries: [{ date: "2026-07-21", priceInr: 1 }] } as unknown as AmcStockCorrelationEntry;
+    expect(allRangeLabel(aumHistoryWindow(e))).toBe("All · 3.9Y");
   });
 });

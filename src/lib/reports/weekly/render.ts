@@ -6,6 +6,7 @@
 import type { AmcWeekly, CommentaryBullet, CommentarySection, WeeklyCommentary, WeeklyReportData } from "./types";
 import { weeklyReportFileBase } from "./file-name";
 import { shortDate } from "./next-week";
+import { DEFAULT_VALUATION_SD_LEVELS, sdLevelsText } from "../../valuation/valuation-settings";
 
 const COLOR: Record<string, string> = {
   HDFC: "#1f63d6",
@@ -409,7 +410,7 @@ ${section(commentary, "earnings")}
 
 <h2>9. Share prices vs targets</h2>
 <div class="tw"><table class="tall"><thead><tr><th>AMC</th><th class="num">Price ${dd(data.asOf)}</th><th class="num">Week</th><th class="num">Since ${qsDate ? dd(qsDate) : "quarter start"}</th><th>Method (weight)</th><th class="num">Bear</th><th class="num">Base</th><th class="num">Bull</th><th class="num">Base vs price</th></tr></thead><tbody>${t8}</tbody></table></div>
-<div class="cap">The Valuation Model's Target Price table on ${fy}: saved weights (Ratio ${data.weights.ratio} / Best fit ${data.weights.bestFit} / PE ${data.weights.pe} / Mcap-Sales ${data.weights.mcapSales}) rescaled over the methods with a price, shown in brackets. AMCs sorted by Base vs price; those without a ${fy} PAT estimate last.${noPat.length ? ` ${escapeHtml(noPat.join(", "))}: no ${fy} PAT estimate saved, so PE and Mcap/Sales drop out.` : ""}</div>
+<div class="cap">The Valuation Model's Target Price table on ${fy}: saved weights (Ratio ${data.weights.ratio} / Best fit ${data.weights.bestFit} / PE ${data.weights.pe} / Mcap-Sales ${data.weights.mcapSales}) rescaled over the methods with a price, shown in brackets; Bear / Base / Bull at ${sdLevelsText(data.sdLevels ?? DEFAULT_VALUATION_SD_LEVELS)} (Ratio, the PE / Mcap-Sales bands where no multiple is typed, and Best fit when set to the Regression tab's Share price ÷ Model SD; otherwise Best fit reads its line at AUM −/+ its saved %). AMCs sorted by Base vs price; those without a ${fy} PAT estimate last.${noPat.length ? ` ${escapeHtml(noPat.join(", "))}: no ${fy} PAT estimate saved, so PE and Mcap/Sales drop out.` : ""}</div>
 <div class="fig"><div class="rbs">${byUpside.map(rangeBar).join("")}</div>
 <div class="cap">Bear–Bull range of the weighted target, Base marked; dashed line = latest close.</div></div>
 ${section(commentary, "targets")}

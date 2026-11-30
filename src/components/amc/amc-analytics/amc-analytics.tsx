@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAmcStockCorrelations } from "@/hooks/use-amc-stock-correlations";
 import { useAmcAnalyticsInputs } from "@/hooks/use-amc-analytics-inputs";
 import { useLiveCorrelationEntries } from "@/hooks/use-amc-live-prices";
-import { currentPriceOf } from "@/lib/amc-stock/fit-section-inputs";
+import { aumHistoryWindow, currentPriceOf } from "@/lib/amc-stock/fit-section-inputs";
 import { LISTED_AMC_TABS } from "@/lib/amc-stock/listed-amc-tabs";
 import { previousClose } from "@/lib/amc-stock/live-point";
 import { formatLedgerPct } from "@/lib/aum/period-ledger";
@@ -348,7 +348,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
               </div>
 
               {isIndustry ? (
-                <IndustrySipView points={flows?.points} />
+                <IndustrySipView points={flows?.points} followRange={fitControls.range} allWindow={aumHistoryWindow(entry)} />
               ) : section === "summary" ? (
                 model && selections ? (
                   <>
@@ -402,6 +402,8 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                   cmpIsLive={cmpIsLive}
                   amcOptions={amcOptions}
                   onSlugChange={setSlug}
+                  fitRange={fitControls.range}
+                  fitMaDays={fitControls.maDays}
                 />
               )}
             </div>

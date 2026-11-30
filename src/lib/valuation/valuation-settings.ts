@@ -69,3 +69,55 @@ export function isValuationWeights(value: unknown): value is ValuationWeights {
     (k) => typeof w[k] === "number" && Number.isInteger(w[k]) && (w[k] as number) >= 0 && (w[k] as number) <= 100
   );
 }
+
+/**
+ * Where Bear / Base / Bull sit, in standard deviations, for every SD-based
+ * Target Price method (Ratio, Best fit's Share price ÷ Model, and the PE /
+ * Mcap-Sales bands where no multiple is typed): Base at `base` SD from the
+ * mean, Bear and Bull `spread` SD either side. One setting for all methods
+ * (the user's choice, 2026-11-30); Mean ±1 SD reproduces the old levels.
+ */
+export interface ValuationSdLevels {
+  base: number;
+  spread: number;
+}
+
+export const DEFAULT_VALUATION_SD_LEVELS: ValuationSdLevels = { base: 0, spread: 1 };
+export const SD_BASE_OPTIONS = [1, 0.5, 0, -0.5, -1, -1.5] as const;
+export const SD_SPREAD_OPTIONS = [0.5, 1, 1.5, 2] as const;
+
+export function isValuationSdLevels(value: unknown): value is ValuationSdLevels {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const v = value as Record<string, unknown>;
+  return (SD_BASE_OPTIONS as readonly number[]).includes(v.base as number) && (SD_SPREAD_OPTIONS as readonly number[]).includes(v.spread as number);
+}
+
+/** The SD offset of each scenario: Bear = base − spread, Base = base, Bull = base + spread. */
+export function sdLevelOffsets(levels: ValuationSdLevels): { bear: number; base: number; bull: number } {
+  return { bear: levels.base - levels.spread, base: levels.base, bull: levels.base + levels.spread };
+}
+
+/** "Mean", "−0.5 SD", "+1 SD". */
+export function sdLevelText(k: number): string {
+  if (k === 0) return "Mean";
+  return `${k > 0 ? "+" : "−"}${Math.abs(k)} SD`;
+}
+
+/** "−1 SD / Mean / +1 SD" for a setting. */
+export function sdLevelsText(levels: ValuationSdLevels): string {
+  const o = sdLevelOffsets(levels);
+  return [o.bear, o.base, o.bull].map(sdLevelText).join(" / ");
+}
+
+/**
+ * Where Best fit's Bear / Bull come from: the line read at its AUM −/+ x%
+ * (as it always was; the SD setting doesn't touch it), or the Regression
+ * sub tab's Share price ÷ Model bands at the SD setting (its period, moving
+ * average and today's model value). Older saved rows lack it (AUM −/+ %).
+ */
+export type BestFitBasis = "aumPct" | "modelSd";
+export const DEFAULT_BEST_FIT_BASIS: BestFitBasis = "aumPct";
+
+export function isBestFitBasis(value: unknown): value is BestFitBasis {
+  return value === "aumPct" || value === "modelSd";
+}

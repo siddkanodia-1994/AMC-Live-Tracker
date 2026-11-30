@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { computeTargetPrices, mcapSalesBand, SCENARIO_KEYS, type TargetPriceInputs } from "./target-price";
+import { chartBand, computeTargetPrices, SCENARIO_KEYS, type TargetPriceInputs } from "./target-price";
 import { computeRegressionResult } from "../amc-stock/regression-engine";
+import { computeModelRatioLadder, modelRatioPrice } from "../amc-stock/model-ratio";
 import { whatIfStartingAum } from "../amc-stock/aum-what-if";
 import type { AumHistoryPoint, AmcStockPricePoint } from "../aum/history";
 
@@ -120,6 +121,76 @@ describe("computeTargetPrices", () => {
     expect(at45.methods.bestFit.base).toBeCloseTo(line.fairValueAtLatest, 6);
   });
 
+  it("Best fit on Model SD: the Regression tab's Share price ÷ Model levels -- its period / MA, today's model value × (mean ∓ 1 SD)", () => {
+    const inp = inputs({ bestFitBasis: "modelSd", modelSd: { range: "3y", maDays: 45 } });
+    const t = computeTargetPrices(inp);
+    const line = computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 45, extraLagDays: 0, range: "3y" })!;
+    const ladder = computeModelRatioLadder(line)!;
+    expect(t.bestFitModel).toEqual({ modelValue: ladder.modelValue, mean: ladder.meanRatio, sd: ladder.stdDev, range: "3y", maDays: 45 });
+    expect(t.bestFitBasis).toBe("modelSd");
+    // Its own period / MA, not Best fit's: a 1Y · 20D Regression tab gives that tab's ladder.
+    const reg = computeTargetPrices(inputs({ bestFitBasis: "modelSd", modelSd: { range: "1y", maDays: 20 } }));
+    const regLadder = computeModelRatioLadder(computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 20, extraLagDays: 0, range: "1y" }))!;
+    expect(reg.methods.bestFit.base).toBeCloseTo(modelRatioPrice(regLadder, 0), 6);
+    expect(t.methods.bestFit.bear).toBeCloseTo(line.fairValueAtLatest * (ladder.meanRatio - ladder.stdDev), 6);
+    expect(t.methods.bestFit.base).toBeCloseTo(line.fairValueAtLatest * ladder.meanRatio, 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo(line.fairValueAtLatest * (ladder.meanRatio + ladder.stdDev), 6);
+  });
+
+  it("SD levels: one Base + spread moves every SD-based method together", () => {
+    const inp = inputs({ manual: { ...HDFC_MANUAL, revenueFy28eCr: 6000 }, sdLevels: { base: -0.5, spread: 1 }, bestFitBasis: "modelSd", modelSd: { range: "3y", maDays: 45 } });
+    const t = computeTargetPrices(inp);
+    const r = computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 45, extraLagDays: 0, range: "3y" })!;
+    const ladder = computeModelRatioLadder(r)!;
+    const aum = t.ratioAumCr!;
+    expect(t.methods.ratio.bear).toBeCloseTo((r.ratioMean! - 1.5 * r.ratioStdDev!) * aum, 6);
+    expect(t.methods.ratio.base).toBeCloseTo((r.ratioMean! - 0.5 * r.ratioStdDev!) * aum, 6);
+    expect(t.methods.ratio.bull).toBeCloseTo((r.ratioMean! + 0.5 * r.ratioStdDev!) * aum, 6);
+    expect(t.methods.bestFit.bear).toBeCloseTo(modelRatioPrice(ladder, -1.5), 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo(modelRatioPrice(ladder, 0.5), 6);
+    // Mcap / Sales band (mean 28, SD 2): 25 / 27 / 29.
+    expect(t.mcapSalesMultiples).toEqual({ bear: 25, base: 27, bull: 29 });
+    // Typed PEs are kept as typed.
+    expect(t.peMultiples).toEqual({ bear: 32, base: 37, bull: 42 });
+    expect(t.sdLevels).toEqual({ base: -0.5, spread: 1 });
+    // Mean ±1 SD is the default and the old levels.
+    expect(computeTargetPrices(inputs()).sdLevels).toEqual({ base: 0, spread: 1 });
+  });
+
+  it("PE: a blank multiple comes from the PE band at the SD levels; a typed one is used as is", () => {
+    const peSeries = [
+      { date: "2026-10-01", value: 36 },
+      { date: "2026-10-02", value: 40 },
+      { date: "2026-10-05", value: 38 },
+    ];
+    const t = computeTargetPrices(inputs({ peSeries, manual: { ...HDFC_MANUAL, targetPeBear: null, targetPeBull: null } }));
+    expect(t.peBand).toEqual({ mean: 38, sd: 2 });
+    expect(t.peMultiples).toEqual({ bear: 36, base: 37, bull: 40 });
+    expect(t.peFromBand).toEqual({ bear: true, base: false, bull: true });
+    expect(t.methods.pe.bear).toBeCloseTo((4066.23 * 36) / 42.9 / 1.32, 6);
+    expect(t.methods.pe.base).toBeCloseTo((4066.23 * 37) / 42.9 / 1.32, 6);
+  });
+
+  it("Bands: measured over the charts' window, All capped at the Ratio / Regression history's start", () => {
+    const s = [
+      { date: "2022-06-01", value: 100 },
+      { date: "2023-01-02", value: 26 },
+      { date: "2026-10-02", value: 30 },
+    ];
+    expect(chartBand(s, "all", null)).toEqual({ mean: 52, sd: expect.any(Number) });
+    expect(chartBand(s, "all", "2023-01-02")).toEqual({ mean: 28, sd: expect.any(Number) });
+    const t = computeTargetPrices(inputs({ bandRange: "all", bandAllFrom: "2026-10-01" }));
+    expect(t.bandWindow).toEqual({ range: "all", capped: true });
+  });
+
+  it("Best fit on AUM −/+ % (the default) ignores the SD setting", () => {
+    const plain = computeTargetPrices(inputs());
+    const shifted = computeTargetPrices(inputs({ sdLevels: { base: -1, spread: 2 } }));
+    expect(plain.bestFitBasis).toBe("aumPct");
+    expect(shifted.methods.bestFit).toEqual(plain.methods.bestFit);
+    expect(shifted.bestFitModel).toBeNull();
+  });
+
   it("Custom: Ratio and Best fit use their own typed AUM, unaffected by each other", () => {
     const t = computeTargetPrices(inputs({ ratioTodayDays: -1, ratioCustomAumCr: 500000, bestFitAumDays: -1, bestFitCustomAumCr: 450000 }));
     const base = computeTargetPrices(inputs());
@@ -143,7 +214,7 @@ describe("computeTargetPrices", () => {
   });
 
   it("Mcap / Sales: blank multiples use the chart's −1 SD / Mean / +1 SD; typed ones override", () => {
-    const band = mcapSalesBand([
+    const band = chartBand([
       { date: "2026-10-01", value: 26 },
       { date: "2026-10-02", value: 30 },
       { date: "2026-10-05", value: 28 },

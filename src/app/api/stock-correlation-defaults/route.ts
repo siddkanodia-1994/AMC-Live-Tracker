@@ -12,8 +12,10 @@ import { EXTRA_LAG_OPTIONS } from "@/lib/amc-stock/regression-engine";
 import { resolveFitSettings } from "@/lib/amc-stock/fit-settings";
 import {
   isBestFitAumPct,
+  isBestFitBasis,
   isValuationAumDays,
   isValuationAvgDays,
+  isValuationSdLevels,
   isValuationWeights,
   MAX_VALUATION_AVG_DAYS,
   MIN_VALUATION_AVG_DAYS,
@@ -138,6 +140,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "valuationWeights must give ratio, bestFit, pe and mcapSales each a whole % from 0 to 100" }, { status: 400 });
   }
 
+  // Where Bear / Base / Bull sit in SDs; kept as stored when omitted.
+  const valuationSdLevels = body?.valuationSdLevels ?? stored.valuationSdLevels;
+  const valuationBestFitBasis = body?.valuationBestFitBasis ?? stored.valuationBestFitBasis;
+  if (!isBestFitBasis(valuationBestFitBasis)) {
+    return NextResponse.json({ error: 'valuationBestFitBasis must be "aumPct" or "modelSd"' }, { status: 400 });
+  }
+  if (!isValuationSdLevels(valuationSdLevels)) {
+    return NextResponse.json({ error: "valuationSdLevels must be { base: 1, 0.5, 0, -0.5, -1 or -1.5; spread: 0.5, 1, 1.5 or 2 }" }, { status: 400 });
+  }
+
   // AMC Analytics' Ratio / Regression view; kept as stored when omitted.
   const fit = resolveFitSettings(body, stored, new Date().toISOString());
   if (!fit.ok) return NextResponse.json({ error: fit.error }, { status: 400 });
@@ -160,6 +172,8 @@ export async function POST(request: Request) {
     bestFitMaDays,
     ...customMaps,
     valuationWeights,
+    valuationSdLevels,
+    valuationBestFitBasis,
     ...fit.value,
   };
   await setStockCorrelationDefaults(defaults);

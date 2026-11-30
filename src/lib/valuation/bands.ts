@@ -59,11 +59,11 @@ export function formatDayMonthYear(date: string): string {
 }
 
 const TICK_PLAN: Record<RangeOption, { unit: "week" | "month"; every: number; format: (d: string) => string }> = {
-  "3m": { unit: "week", every: 1, format: formatDayMonth },
   "6m": { unit: "week", every: 2, format: formatDayMonth },
   "1y": { unit: "month", every: 1, format: formatMonthYear },
   "2y": { unit: "month", every: 1, format: formatMonthYear },
   "3y": { unit: "month", every: 2, format: formatMonthYear },
+  "4y": { unit: "month", every: 3, format: formatMonthYear },
   all: { unit: "month", every: 3, format: formatMonthYear },
 };
 

@@ -1,6 +1,7 @@
 import useSWR, { mutate as globalMutate } from "swr";
 import type { AmcAnalyticsField, AmcAnalyticsInputs } from "@/lib/aum/amc-analytics-inputs";
 import type { AmcScoreCard } from "@/lib/aum/amc-score";
+import type { PeOverrides, PeScenario } from "@/lib/valuation/pe-overrides";
 
 async function fetcher<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -74,4 +75,17 @@ export async function saveValuationTargetFy(fiscalYear: number): Promise<void> {
 export async function saveValuationEstimate(amcId: number, fiscalYear: number, kind: "pat" | "revenue", value: number | null): Promise<void> {
   await postJson("/api/amc-analytics/estimate", { amcId, fiscalYear, kind, value });
   await revalidateAmcInputs();
+}
+
+export const peOverridesKey = "/api/amc-analytics/pe-overrides";
+
+/** AMC Analytics' own PE multiples per AMC (overrides of the PE band), shared by everyone. */
+export function usePeOverrides() {
+  return useSWR<{ overrides: PeOverrides }>(peOverridesKey, fetcher, { revalidateOnFocus: false });
+}
+
+/** Save (or clear, with null) one AMC's Bear / Base / Bull PE override, then refresh. Never touches the Fortnightly tab. */
+export async function savePeOverride(slug: string, scenario: PeScenario, value: number | null): Promise<void> {
+  await postJson(peOverridesKey, { slug, scenario, value });
+  await globalMutate(peOverridesKey);
 }

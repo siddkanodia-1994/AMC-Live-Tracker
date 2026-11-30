@@ -15,6 +15,7 @@ import { db } from "../../db/client";
 import { amcListedStock, amcs } from "../../db/schema";
 import { addDaysToDateString } from "../../utils/date";
 import { getValuationTargetFy } from "../../valuation/estimate-store";
+import { getPeOverrides } from "../../valuation/pe-overrides-store";
 import { getAmcValuationSeries } from "../../valuation/store";
 import type { RawReportInputs } from "./types";
 
@@ -35,10 +36,11 @@ export async function loadWeeklyReportInputs(requestedAsOf: string): Promise<Raw
   const rangeFrom = addDaysToDateString(getFiscalQuarterBounds(requestedAsOf).start, -460);
 
   // Everything in parallel: the route has 60 s, and each query is a round trip.
-  const [correlations, range, targetFy, flows, sip, perAmcRows] = await Promise.all([
+  const [correlations, range, targetFy, peOverrides, flows, sip, perAmcRows] = await Promise.all([
     getAmcStockCorrelationData(nippon ? [nippon.id] : undefined),
     getAumHistoryRangeAllAmcs(rangeFrom, requestedAsOf),
     getValuationTargetFy(),
+    getPeOverrides(),
     getAllMonthlyFlows(),
     getSipQuarterlyMatrix(),
     Promise.all(
@@ -59,6 +61,7 @@ export async function loadWeeklyReportInputs(requestedAsOf: string): Promise<Raw
     correlations: { ...correlations, computedAt: new Date().toISOString() },
     industryRange: range,
     targetFy,
+    peOverrides,
     flows,
     sipQuarterly: sip,
     perAmc,

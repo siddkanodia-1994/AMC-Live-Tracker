@@ -1,6 +1,7 @@
 // The Saturday "AMC Weekly Update": what it's built from (the AMC Analytics
 // tab's own GET payloads), the figures it shows, and the commentary slots.
 
+import type { PeOverrides } from "../../valuation/pe-overrides";
 import type { StockCorrelationDefaults } from "../../amc-stock/correlation-defaults";
 import type { AmcStockCorrelationEntry } from "../../amc-stock/correlation-summary";
 import type { SavedFitView } from "../../amc-stock/fit-section-inputs";
@@ -9,7 +10,7 @@ import type { AmcAnalyticsInputs } from "../../aum/amc-analytics-inputs";
 import type { AmcScoreCard } from "../../aum/amc-score";
 import type { ValuationSeriesPoint } from "../../valuation/target-price-inputs";
 import type { ValuationMethodKey } from "../../valuation/target-price";
-import type { ValuationWeights } from "../../valuation/valuation-settings";
+import type { ValuationSdLevels, ValuationWeights } from "../../valuation/valuation-settings";
 
 /** The production GET payloads the report is computed from (AMC Analytics' sources only). */
 export interface RawReportInputs {
@@ -20,6 +21,8 @@ export interface RawReportInputs {
   industryRange: { date: string; amcName: string; liveAumCr: number | null; reportedAumCr: number | null }[];
   /** /api/amc-analytics/target-year. */
   targetFy: number;
+  /** /api/amc-analytics/pe-overrides: AMC Analytics' own PE multiples (absent = none). */
+  peOverrides?: PeOverrides;
   /** /api/industry-monthly-flows. */
   flows: { monthEndDate: string; sipContributionsCr: number | null; equityNetFlowsCr: number | null }[];
   /** /api/sip-quarterly. */
@@ -148,6 +151,8 @@ export interface WeeklyReportData {
   sourceComputedAt: string | null;
   targetFy: number;
   weights: ValuationWeights;
+  /** Where the targets' Bear / Base / Bull sit in SDs (the Valuation Model's saved setting; absent in older figures = Mean ±1 SD). */
+  sdLevels?: ValuationSdLevels;
   fitView: SavedFitView;
   /** The PE band window the earnings table's mean / SD / Z use (the dashboard chart's default). */
   peRange: RangeOption;

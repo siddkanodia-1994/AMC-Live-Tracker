@@ -318,6 +318,7 @@ export function buildWeeklyReportData(raw: RawReportInputs, requestedAsOf: strin
         manual: manualForTargetYear(manualAll, per.inputs.estimates, raw.targetFy),
         valuationPoints: pts,
         cmpInr: cmp,
+        peOverride: raw.peOverrides?.[tab.slug] ?? null,
       })
     );
     const bands = (s: Bands): Bands => ({ bear: finite(s.bear), base: finite(s.base), bull: finite(s.bull) });
@@ -414,6 +415,7 @@ export function buildWeeklyReportData(raw: RawReportInputs, requestedAsOf: strin
     sourceComputedAt: raw.correlations.computedAt ?? null,
     targetFy: raw.targetFy,
     weights: settings.weights,
+    sdLevels: settings.sdLevels,
     fitView,
     peRange: VALUATION_BAND_DEFAULT_RANGE,
     quarter: { label: labels.cur, prevLabel: labels.prev, yoyLabel: labels.yoy, sessions: labels.sessions, sessionsLeft, startDate: q.start, endDate: q.end },

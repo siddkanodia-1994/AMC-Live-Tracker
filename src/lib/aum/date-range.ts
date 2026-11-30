@@ -2,14 +2,15 @@
 // Stock Correlation table -- kept in one place so "2 years" resolves to the
 // exact same cutoff date wherever it's selected, rather than two components
 // each rolling their own slightly-different definition.
-export type RangeOption = "3m" | "6m" | "1y" | "2y" | "3y" | "all";
+// 3M was dropped and 4Y added on 2026-11-30 (the user's call, every tab).
+export type RangeOption = "6m" | "1y" | "2y" | "3y" | "4y" | "all";
 
 export const RANGE_OPTIONS: { value: RangeOption; label: string; months: number | null }[] = [
-  { value: "3m", label: "3M", months: 3 },
   { value: "6m", label: "6M", months: 6 },
   { value: "1y", label: "1Y", months: 12 },
   { value: "2y", label: "2Y", months: 24 },
   { value: "3y", label: "3Y", months: 36 },
+  { value: "4y", label: "4Y", months: 48 },
   { value: "all", label: "All", months: null },
 ];
 
@@ -54,4 +55,17 @@ export function filterByRange<T extends { date: string }>(points: T[], range: Ra
 
 export function filterByCutoff<T extends { date: string }>(points: T[], cutoffDate: string | null): T[] {
   return cutoffDate ? points.filter((p) => p.date >= cutoffDate) : points;
+}
+
+/**
+ * A range's cutoff when it may not reach back past `allFrom` (AMC Analytics:
+ * the start of the Ratio / Regression history). All, and any period longer
+ * than that history, start at `allFrom` (`capped`); otherwise the range's own
+ * cutoff from the series' latest date. Without `allFrom` it is the plain
+ * cutoff. The PE / Mcap-Sales charts and the Target Price bands share it.
+ */
+export function cappedRangeCutoff(points: { date: string }[], range: RangeOption, allFrom: string | null | undefined): { cutoff: string | null; capped: boolean } {
+  const own = range === "all" ? null : computeRangeCutoffDate(points, range);
+  const capped = allFrom != null && (own === null || own < allFrom);
+  return { cutoff: capped ? (allFrom as string) : own, capped };
 }

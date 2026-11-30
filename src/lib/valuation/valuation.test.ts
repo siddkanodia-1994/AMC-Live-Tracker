@@ -94,11 +94,13 @@ describe("rangeTicks", () => {
   }
   const from = (start: string) => dates.filter((d) => d >= start);
 
-  it("ticks weekly on 3M and fortnightly on 6M, labelled dd-Mon", () => {
-    const w = rangeTicks(from("2026-08-04"), "3m");
-    expect(w.slice(0, 3).map((t) => t.label)).toEqual(["04-Aug", "10-Aug", "17-Aug"]);
+  it("ticks fortnightly on 6M, labelled dd-Mon", () => {
     const f = rangeTicks(from("2026-05-04"), "6m");
     expect(f.slice(0, 3).map((t) => t.label)).toEqual(["04-May", "18-May", "01-Jun"]);
+  });
+
+  it("ticks quarterly on 4Y", () => {
+    expect(rangeTicks(dates, "4y").slice(0, 3).map((t) => t.label)).toEqual(["Jan-23", "Apr-23", "Jul-23"]);
   });
 
   it("ticks monthly on 1Y/2Y, every 2 months on 3Y and quarterly on All, labelled Mon-yy with Sep", () => {

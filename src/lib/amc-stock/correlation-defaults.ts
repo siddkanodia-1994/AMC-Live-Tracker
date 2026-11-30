@@ -10,12 +10,18 @@ import { isFitMaDays } from "./fit-settings";
 import {
   DEFAULT_BEST_FIT_AUM_DAYS,
   DEFAULT_BEST_FIT_AUM_PCT,
+  DEFAULT_BEST_FIT_BASIS,
   DEFAULT_VALUATION_RATIO_DAYS,
+  DEFAULT_VALUATION_SD_LEVELS,
   DEFAULT_VALUATION_WEIGHTS,
   isBestFitAumPct,
+  isBestFitBasis,
   isValuationAumDays,
   isValuationAvgDays,
+  isValuationSdLevels,
   isValuationWeights,
+  type BestFitBasis,
+  type ValuationSdLevels,
   type ValuationWeights,
 } from "../valuation/valuation-settings";
 
@@ -68,6 +74,12 @@ export interface StockCorrelationDefaults {
   // The Target Price Average's weight (%) per method. Older saved rows lack
   // it (35 / 10 / 50 / 5).
   valuationWeights: ValuationWeights;
+  // Where the Target Price Bear / Base / Bull sit in SDs (one setting for
+  // every SD-based method). Older saved rows lack it (Mean, ±1 SD).
+  valuationSdLevels: ValuationSdLevels;
+  // Where Best fit's Bear / Bull come from (AUM −/+ % or the Regression
+  // tab's Model SD bands). Older saved rows lack it (AUM −/+ %).
+  valuationBestFitBasis: BestFitBasis;
   // AMC Analytics' Ratio and Regression sub-tabs: their own saved Range,
   // Moving avg, AUM-only avg and Levels, so a save there never moves the
   // Stock Correlation tab, Fortnightly Update or the Predictors (which keep
@@ -99,6 +111,8 @@ const FALLBACK_DEFAULTS: StockCorrelationDefaults = {
   valuationRatioCustomAum: {},
   bestFitCustomAum: {},
   valuationWeights: DEFAULT_VALUATION_WEIGHTS,
+  valuationSdLevels: DEFAULT_VALUATION_SD_LEVELS,
+  valuationBestFitBasis: DEFAULT_BEST_FIT_BASIS,
   fitRange: "3y",
   fitMaDays: 1,
   fitAumOnlyAveraging: false,
@@ -176,6 +190,8 @@ export async function getStockCorrelationDefaults(): Promise<StockCorrelationDef
       valuationRatioCustomAum: sanitizeAumInputs(parsed.valuationRatioCustomAum) ?? {},
       bestFitCustomAum: sanitizeAumInputs(parsed.bestFitCustomAum) ?? {},
       valuationWeights: isValuationWeights(parsed.valuationWeights) ? parsed.valuationWeights : FALLBACK_DEFAULTS.valuationWeights,
+      valuationSdLevels: isValuationSdLevels(parsed.valuationSdLevels) ? parsed.valuationSdLevels : FALLBACK_DEFAULTS.valuationSdLevels,
+      valuationBestFitBasis: isBestFitBasis(parsed.valuationBestFitBasis) ? parsed.valuationBestFitBasis : FALLBACK_DEFAULTS.valuationBestFitBasis,
       fitRange: isRangeOption(parsed.fitRange) ? parsed.fitRange : range,
       fitMaDays: isFitMaDays(parsed.fitMaDays) ? parsed.fitMaDays : Math.max(1, Math.min(250, Math.round(maDays))),
       fitAumOnlyAveraging: typeof parsed.fitAumOnlyAveraging === "boolean" ? parsed.fitAumOnlyAveraging : aumOnlyAveraging,

@@ -2,6 +2,8 @@
 
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { allRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
+import { RANGE_OPTIONS, type RangeOption } from "@/lib/aum/date-range";
 import type { MonthlyFlowPoint } from "@/lib/aum/industry-flows";
 import { buildIndustrySipLedger, buildIndustrySipSeries, meanSdPopulation, monthKey, monthLabel, monthShortLabel, type IndustrySipRow } from "@/lib/aum/industry-sip";
 import { formatLedgerInr, formatLedgerPct } from "@/lib/aum/period-ledger";
@@ -12,13 +14,10 @@ import { Pct } from "./sections";
 // ledger look — above a period ledger of sums. Industry-wide, so the AMC
 // tabs hide while it's open.
 
-type Range = "1y" | "3y" | "5y" | "all";
-const RANGES: { value: Range; label: string; months: number | null }[] = [
-  { value: "1y", label: "1Y", months: 12 },
-  { value: "3y", label: "3Y", months: 36 },
-  { value: "5y", label: "5Y", months: 60 },
-  { value: "all", label: "All", months: null },
-];
+// The trend chart uses the dashboard's period list and follows Ratio /
+// Regression's period (a pick here holds until that period changes). Its All,
+// and 4Y while the history is shorter, start where the daily AUM history does
+// (2 Jan 2023), so it covers the same dates as Ratio / Regression.
 const MONTH_COUNTS: { value: number | null; label: string }[] = [
   { value: 12, label: "12" },
   { value: 24, label: "24" },
@@ -79,14 +78,30 @@ function Segment<T extends string | number | null>({
   );
 }
 
-function TrendPanel({ points, latest }: { points: readonly MonthlyFlowPoint[]; latest: string }) {
-  const [range, setRange] = useState<Range>("all");
+function TrendPanel({
+  points,
+  latest,
+  followRange,
+  allWindow,
+}: {
+  points: readonly MonthlyFlowPoint[];
+  latest: string;
+  followRange: RangeOption;
+  allWindow: FitHistoryWindow | null;
+}) {
+  const [picked, setPicked] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
+  const range = picked && picked.under === followRange ? picked.range : followRange;
+  const setRange = (v: RangeOption) => setPicked({ range: v, under: followRange });
   const [mode, setMode] = useState<"abs" | "yoy">("abs");
   const full = useMemo(() => buildSeries(points), [points]);
-  const series = useMemo(() => {
-    const months = RANGES.find((r) => r.value === range)?.months;
-    return months ? full.slice(-months) : full;
-  }, [full, range]);
+  const startKey = allWindow ? monthKey(allWindow.from) : null;
+  const { series, capped } = useMemo(() => {
+    const months = RANGE_OPTIONS.find((r) => r.value === range)?.months;
+    const last = months ? full.slice(-months) : full;
+    const isCapped = startKey !== null && last.length > 0 && last[0].key < startKey;
+    return { series: isCapped ? last.filter((p) => p.key >= startKey) : last, capped: isCapped };
+  }, [full, range, startKey]);
+  const rangeOptions = RANGE_OPTIONS.map((o) => ({ value: o.value, label: o.value === "all" ? allRangeLabel(allWindow) : o.label }));
   const yoys = series.map((p) => p.yoyPct).filter((v): v is number => v !== null);
   const stats = meanSd(yoys);
   const current = yoys.at(-1) ?? null;
@@ -103,7 +118,7 @@ function TrendPanel({ points, latest }: { points: readonly MonthlyFlowPoint[]; l
       </div>
       <div className="is-ctrl">
         <span>Range</span>
-        <Segment label="Date range" options={RANGES} value={range} onChange={setRange} />
+        <Segment label="Date range" options={rangeOptions} value={range} onChange={setRange} />
         <Segment
           label="Chart mode"
           options={[
@@ -113,6 +128,9 @@ function TrendPanel({ points, latest }: { points: readonly MonthlyFlowPoint[]; l
           value={mode}
           onChange={setMode}
         />
+        {capped && range !== "all" && longerThanDataNote(range, allWindow) && (
+          <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
+        )}
       </div>
       {mode === "yoy" && stats && current !== null && z !== null && (
         <p className="is-read">
@@ -226,13 +244,23 @@ function LedgerPanel({ points }: { points: readonly MonthlyFlowPoint[] }) {
   );
 }
 
-export function IndustrySipView({ points }: { points: readonly MonthlyFlowPoint[] | undefined }) {
+export function IndustrySipView({
+  points,
+  followRange,
+  allWindow,
+}: {
+  points: readonly MonthlyFlowPoint[] | undefined;
+  /** Ratio / Regression's period, which the trend chart follows. */
+  followRange: RangeOption;
+  /** The daily AUM history (2 Jan 2023 → today): the trend chart's All. */
+  allWindow: FitHistoryWindow | null;
+}) {
   if (!points) return <p className="aa-note">Loading AMFI&apos;s industry SIP…</p>;
   if (points.length === 0) return <p className="aa-note">No industry SIP data yet.</p>;
   const latest = monthKey([...points].sort((a, b) => (a.monthEndDate < b.monthEndDate ? -1 : 1)).at(-1)!.monthEndDate);
   return (
     <div className="is-view">
-      <TrendPanel points={points} latest={latest} />
+      <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} />
       <LedgerPanel points={points} />
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry

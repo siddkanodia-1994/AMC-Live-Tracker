@@ -398,7 +398,7 @@ function computeRatioSection(
       ? (currentRatio - ratioStats.meanRatio) / ratioStats.stdDev
       : null;
 
-  const RANGE_LABELS: Record<string, string> = { "6m": "6 Months", "1y": "1 Year", "2y": "2 Years", "3y": "3 Years", all: "All" };
+  const RANGE_LABELS: Record<string, string> = { "6m": "6 Months", "1y": "1 Year", "2y": "2 Years", "3y": "3 Years", "4y": "4 Years", all: "All" };
 
   return {
     sdLevel,

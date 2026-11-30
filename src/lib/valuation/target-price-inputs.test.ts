@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StockCorrelationDefaults } from "../amc-stock/correlation-defaults";
 import type { AmcStockCorrelationEntry } from "../amc-stock/correlation-summary";
 import { buildTargetPriceInputs, resolveValuationSettings } from "./target-price-inputs";
-import { DEFAULT_BEST_FIT_AUM_DAYS, DEFAULT_BEST_FIT_AUM_PCT, DEFAULT_VALUATION_RATIO_DAYS, DEFAULT_VALUATION_WEIGHTS } from "./valuation-settings";
+import { DEFAULT_BEST_FIT_AUM_DAYS, DEFAULT_BEST_FIT_AUM_PCT, DEFAULT_VALUATION_RATIO_DAYS, DEFAULT_VALUATION_SD_LEVELS, DEFAULT_VALUATION_WEIGHTS, DEFAULT_BEST_FIT_BASIS } from "./valuation-settings";
 
 const SAVED = {
   valuationRatioRange: "1y",
@@ -15,6 +15,10 @@ const SAVED = {
   valuationRatioCustomAum: { "hdfc-mutual-fund": 500000 },
   bestFitCustomAum: {},
   valuationWeights: { ratio: 30, bestFit: 15, pe: 50, mcapSales: 5 },
+  valuationSdLevels: { base: -0.5, spread: 1 },
+  fitRange: "2y",
+  fitMaDays: 15,
+  valuationBestFitBasis: "modelSd",
   extraLagDays: 0,
 } as unknown as StockCorrelationDefaults;
 
@@ -41,6 +45,8 @@ describe("resolveValuationSettings", () => {
       ratioCustomAum: {},
       bestFitCustomAum: {},
       weights: DEFAULT_VALUATION_WEIGHTS,
+      sdLevels: DEFAULT_VALUATION_SD_LEVELS,
+      bestFitBasis: DEFAULT_BEST_FIT_BASIS,
     });
   });
 
@@ -53,11 +59,12 @@ describe("resolveValuationSettings", () => {
     expect(s.ratioCustomAum).toEqual({ "hdfc-mutual-fund": 500000 });
     expect(s.bestFitCustomAum).toEqual({ "uti-mutual-fund": 90000 });
     expect(s.weights).toEqual({ ratio: 30, bestFit: 15, pe: 50, mcapSales: 5 });
+    expect(s.sdLevels).toEqual({ base: -0.5, spread: 1 });
   });
 });
 
 describe("buildTargetPriceInputs", () => {
-  it("passes the settings through and keeps only Mcap/Sales points", () => {
+  it("passes the settings through, splits the PE and Mcap/Sales points, and sets the band window", () => {
     const settings = resolveValuationSettings(SAVED);
     const manual = { noOfSharesCr: 1 } as never;
     const inputs = buildTargetPriceInputs({
@@ -71,13 +78,32 @@ describe("buildTargetPriceInputs", () => {
       ],
       cmpInr: 110,
     });
+    expect(buildTargetPriceInputs({ entry: ENTRY, defaults: SAVED, settings, manual, valuationPoints: [], cmpInr: 110, bandRange: "4y" }).bandRange).toBe("4y");
     expect(inputs.ratioCustomAumCr).toBe(500000);
     expect(inputs.bestFitCustomAumCr).toBeNull();
     expect(inputs.ratioRange).toBe("1y");
     expect(inputs.bestFitAumPct).toBe(15);
-    expect(inputs.manual).toBe(manual);
+    expect(inputs.bestFitBasis).toBe("modelSd");
+    // Without the tab's live toolbar (the weekly report): the Regression tab's saved view.
+    expect(inputs.modelSd).toEqual({ range: "2y", maDays: 15 });
+    // PE comes from AMC Analytics' own overrides (none here -> the band), never the Fortnightly PEs in `manual`.
+    expect(inputs.manual).toEqual({ ...(manual as object), targetPeBear: null, targetPeBase: null, targetPeBull: null });
     expect(inputs.mcapSalesSeries).toEqual([{ date: "2026-11-26", value: 20 }]);
+    expect(inputs.peSeries?.map((p) => p.date)).toEqual(["2026-11-25", "2026-11-26"]);
+    expect(inputs.sdLevels).toEqual({ base: -0.5, spread: 1 });
+    // Without the tab's chart window (the weekly report): the saved Ratio / Regression period.
+    expect(inputs.bandRange).toBe("2y");
+    expect(inputs.bandAllFrom).toBe("2026-11-26");
     expect(inputs.cmpInr).toBe(110);
     expect(inputs.weights).toEqual(SAVED.valuationWeights);
+  });
+});
+
+describe("buildTargetPriceInputs · PE overrides", () => {
+  it("uses AMC Analytics' overrides for PE and ignores the Fortnightly tab's typed PEs", () => {
+    const settings = resolveValuationSettings(SAVED);
+    const manual = { noOfSharesCr: 1, targetPeBear: 35, targetPeBase: 40, targetPeBull: 45 } as never;
+    const inputs = buildTargetPriceInputs({ entry: ENTRY, defaults: SAVED, settings, manual, valuationPoints: [], cmpInr: 110, peOverride: { bear: null, base: 38, bull: null } });
+    expect(inputs.manual).toMatchObject({ noOfSharesCr: 1, targetPeBear: null, targetPeBase: 38, targetPeBull: null });
   });
 });

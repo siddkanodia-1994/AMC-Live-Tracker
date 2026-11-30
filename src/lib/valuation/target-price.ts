@@ -5,30 +5,49 @@
 //  - Ratio (as of today): the price ÷ N-day-avg equity AUM ratio's own
 //    history over its own period (mean, population SD -- regression-engine's
 //    ratio stats, the same ones Fortnightly's "fair value at mean" uses)
-//    applied to today's AUM, picked separately (live or an M-day average):
-//    −1 SD / Mean / +1 SD. With M = N it is exactly the ratio's own N-day
-//    average, as before the two were split.
-//  - Best fit line (as of today): a price-on-AUM regression line over its
-//    own period and moving average (by default the Stock Correlation
-//    table's saved ones) at an N-day-avg AUM (whatIfStartingAum), and at
-//    that AUM −/+ x%.
+//    applied to today's AUM, picked separately (live or an M-day average).
+//    With M = N it is exactly the ratio's own N-day average.
+//  - Best fit line (as of today), one of two ways (bestFitBasis):
+//    "aumPct" (the default, as always): a price-on-AUM regression line over
+//    its own period and moving average at an N-day-avg AUM
+//    (whatIfStartingAum), and at that AUM −/+ x%; the SD setting doesn't
+//    touch it. "modelSd": the Regression sub tab's Share price ÷ Model bands
+//    (computeModelRatioLadder on that tab's period and moving average):
+//    today's model value × (mean + k × SD) -- that tab's Model Ratio
+//    Analysis to the rupee.
 //  - PE: Fortnightly's own computeValuationBlock -- FY28E PAT × target PE ÷
-//    shares, discounted two periods ÷ ((1 + FY27 rate)(1 + FY26 rate)).
+//    shares, discounted two periods ÷ ((1 + FY27 rate)(1 + FY26 rate)). A
+//    typed PE is used as is; a blank one comes from the PE chart's band.
 //  - Mcap / Sales: the identical block with FY28E revenue in place of PAT
-//    and the Mcap / Sales multiples in place of the PEs. A multiple left
-//    blank falls back to the Mcap / Sales chart's 3Y −1 SD / Mean / +1 SD.
+//    and the Mcap / Sales multiples in place of the PEs; a blank multiple
+//    comes from the Mcap / Sales chart's band.
+//  - Bear / Base / Bull of every SD-based figure (Ratio, Best fit on Model SD, the PE
+//    and Mcap / Sales bands) sit at one shared setting: Base at `base` SD,
+//    Bear and Bull `spread` SD either side (default Mean ±1 SD). The bands
+//    are measured over the window the charts show (`bandRange`, capped at
+//    the Ratio / Regression history's start; 3Y when not given).
 //  - Average: weighted by method (default 35 / 10 / 50 / 5), per scenario,
 //    over the methods with a value and a weight above 0 -- their weights are
 //    scaled back up to 100%, as is a set that doesn't add up to 100.
 
 import { computeRegressionResult, type ExtraLagDays } from "../amc-stock/regression-engine";
+import { computeModelRatioLadder, modelRatioPrice } from "../amc-stock/model-ratio";
 import { whatIfStartingAum } from "../amc-stock/aum-what-if";
 import { computeValuationBlock, type ValuationInputs } from "./valuation-block";
 import { trimToLastContinuousRun } from "../aum/series-math";
-import { computeRangeCutoffDate, filterByCutoff, type RangeOption } from "../aum/date-range";
+import { cappedRangeCutoff, filterByCutoff, type RangeOption } from "../aum/date-range";
 import type { AumHistoryPoint, AmcStockPricePoint } from "../aum/history";
 import { computeBands } from "./bands";
-import { CUSTOM_AUM_DAYS, DEFAULT_VALUATION_WEIGHTS, type ValuationWeights } from "./valuation-settings";
+import {
+  CUSTOM_AUM_DAYS,
+  DEFAULT_BEST_FIT_BASIS,
+  DEFAULT_VALUATION_SD_LEVELS,
+  DEFAULT_VALUATION_WEIGHTS,
+  sdLevelOffsets,
+  type BestFitBasis,
+  type ValuationSdLevels,
+  type ValuationWeights,
+} from "./valuation-settings";
 
 // The window the Mcap / Sales default multiples' band is read over (the chart's default).
 export const MCAP_SALES_BAND_RANGE: RangeOption = "3y";
@@ -68,9 +87,18 @@ export interface TargetPriceInputs {
   extraLagDays: number;
   bestFitAumDays: number;
   bestFitAumPct: number;
+  /** Where Best fit's Bear / Bull come from (AUM −/+ % when omitted), and the Regression sub tab's period / MA for "modelSd". */
+  bestFitBasis?: BestFitBasis;
+  modelSd?: { range: RangeOption; maDays: number };
   manual: TargetPriceManual;
-  /** Daily Mcap / Sales (the band chart's own points, provisional days included). */
+  /** Daily Mcap / Sales and TTM PE (the band charts' own points, provisional days included). */
   mcapSalesSeries: { date: string; value: number }[];
+  peSeries?: { date: string; value: number }[];
+  /** The window the PE / Mcap-Sales bands are measured over (the charts'), and where All starts. */
+  bandRange?: RangeOption;
+  bandAllFrom?: string | null;
+  /** Where Bear / Base / Bull sit in SDs; Mean ±1 SD when omitted. */
+  sdLevels?: ValuationSdLevels;
   /** Current share price -- live in market hours, else the last close. */
   cmpInr: number | null;
   /** The Average's weight (%) per method; the default 35 / 10 / 50 / 5 when omitted. */
@@ -85,16 +113,25 @@ export interface TargetPriceTable {
   /** Each method's share of the Base Average after rescaling (null when it didn't count). */
   averageShares: Record<ValuationMethodKey, number | null>;
   upside: Record<ValuationMethodKey | "average", Scenario>;
-  /** The AUMs used: the ratio's today's AUM and the best-fit's starting AUM. */
+  /** The AUMs used: the ratio's today's AUM and the best-fit's starting AUM (AUM −/+ % basis). */
   ratioAumCr: number | null;
   bestFitAumCr: number | null;
+  bestFitBasis: BestFitBasis;
   /** What each fit was built from, for the method descriptions. */
   ratioFit: { sessions: number; mean: number; sd: number } | null;
   bestFitLine: { sessions: number; r2: number; slope: number } | null;
-  /** The Mcap / Sales multiples actually used, and which came from the 3Y band. */
+  /** Best fit on Model SD: the Regression sub tab's line (period, MA) and its Share price ÷ Model bands. */
+  bestFitModel: { modelValue: number; mean: number; sd: number; range: RangeOption; maDays: number } | null;
+  /** The PE and Mcap / Sales multiples actually used, which came from the band, and the bands. */
+  peMultiples: Scenario;
+  peFromBand: Record<ScenarioKey, boolean>;
+  peBand: { mean: number; sd: number } | null;
   mcapSalesMultiples: Scenario;
   mcapSalesFromBand: Record<ScenarioKey, boolean>;
   mcapSalesBand: { mean: number; sd: number } | null;
+  /** The SD setting used, and the bands' window (`capped`: All / longer than the Ratio-Regression history). */
+  sdLevels: ValuationSdLevels;
+  bandWindow: { range: RangeOption; capped: boolean };
 }
 
 const EMPTY: Scenario = { bear: null, base: null, bull: null };
@@ -116,14 +153,31 @@ function mapScenario(s: Scenario, fn: (v: number) => number | null): Scenario {
   return { bear: s.bear == null ? null : fn(s.bear), base: s.base == null ? null : fn(s.base), bull: s.bull == null ? null : fn(s.bull) };
 }
 
-/** The Mcap / Sales chart's 3Y band (sample SD), exactly as the chart computes it. */
-export function mcapSalesBand(series: { date: string; value: number }[]): { mean: number; sd: number } | null {
-  const rows = filterByCutoff(series, computeRangeCutoffDate(series, MCAP_SALES_BAND_RANGE));
+/** A PE / Mcap-Sales chart's band (sample SD) over the window the chart shows, exactly as the chart computes it. */
+export function chartBand(
+  series: { date: string; value: number }[],
+  range: RangeOption = MCAP_SALES_BAND_RANGE,
+  allFrom: string | null = null
+): { mean: number; sd: number } | null {
+  const rows = filterByCutoff(series, cappedRangeCutoff(series, range, allFrom).cutoff);
   const b = computeBands(rows.map((r) => r.value));
   return b ? { mean: b.mean, sd: b.sd } : null;
 }
 
+/** Typed multiples where given, else the band at each scenario's SD offset. */
+function multiplesFrom(
+  typed: Scenario,
+  band: { mean: number; sd: number } | null,
+  k: { bear: number; base: number; bull: number }
+): { multiples: Scenario; fromBand: Record<ScenarioKey, boolean> } {
+  const fromBand = { bear: typed.bear == null, base: typed.base == null, bull: typed.bull == null };
+  const at = (key: ScenarioKey) => typed[key] ?? (band ? band.mean + k[key] * band.sd : null);
+  return { multiples: { bear: at("bear"), base: at("base"), bull: at("bull") }, fromBand };
+}
+
 export function computeTargetPrices(input: TargetPriceInputs): TargetPriceTable {
+  const sdLevels = input.sdLevels ?? DEFAULT_VALUATION_SD_LEVELS;
+  const k = sdLevelOffsets(sdLevels);
   // Ratio: mean and SD of price ÷ N-day-avg AUM over the ratio's period
   // (same-day pairing, as Fortnightly's ratio), times today's AUM. At the
   // same M as N, whatIfStartingAum equals the regression's own unlagged
@@ -139,43 +193,61 @@ export function computeTargetPrices(input: TargetPriceInputs): TargetPriceTable 
   const ratioAumCr = ratioFit ? chosenAum(aumSeries, input.ratioTodayDays, input.ratioCustomAumCr) : null;
   const ratio: Scenario =
     ratioMean !== null && ratioSd !== null && ratioAumCr !== null
-      ? { bear: (ratioMean - ratioSd) * ratioAumCr, base: ratioMean * ratioAumCr, bull: (ratioMean + ratioSd) * ratioAumCr }
-      : EMPTY;
-
-  // Best fit: the table's own line, read at the chosen starting AUM.
-  const line = computeRegressionResult(input.aumHistory, input.stockPriceSeries, {
-    maWindow: input.bestFitMaDays,
-    extraLagDays: input.extraLagDays as ExtraLagDays,
-    range: input.bestFitRange,
-  });
-  const bestFitAumCr = chosenAum(aumSeries, input.bestFitAumDays, input.bestFitCustomAumCr);
-  const k = input.bestFitAumPct / 100;
-  const bestFit: Scenario =
-    line && bestFitAumCr !== null
       ? {
-          bear: line.slope * bestFitAumCr * (1 - k) + line.intercept,
-          base: line.slope * bestFitAumCr + line.intercept,
-          bull: line.slope * bestFitAumCr * (1 + k) + line.intercept,
+          bear: (ratioMean + k.bear * ratioSd) * ratioAumCr,
+          base: (ratioMean + k.base * ratioSd) * ratioAumCr,
+          bull: (ratioMean + k.bull * ratioSd) * ratioAumCr,
         }
       : EMPTY;
 
-  // PE: Fortnightly's block, FY26-discounted stage.
+  // Best fit. "aumPct": the table's own line, read at the chosen starting AUM
+  // and at that AUM −/+ x% (unchanged, SD setting not applied). "modelSd":
+  // the Regression sub tab's line and Share price ÷ Model bands -- today's
+  // model value × (mean + k × SD), its Model Ratio Analysis.
+  const bestFitBasis = input.bestFitBasis ?? DEFAULT_BEST_FIT_BASIS;
+  const bestFitAumCr = chosenAum(aumSeries, input.bestFitAumDays, input.bestFitCustomAumCr);
+  const modelSd = bestFitBasis === "modelSd" ? (input.modelSd ?? { range: input.bestFitRange, maDays: input.bestFitMaDays }) : null;
+  const line = computeRegressionResult(input.aumHistory, input.stockPriceSeries, {
+    maWindow: modelSd ? Math.max(1, modelSd.maDays) : input.bestFitMaDays,
+    extraLagDays: input.extraLagDays as ExtraLagDays,
+    range: modelSd ? modelSd.range : input.bestFitRange,
+  });
+  const ladder = modelSd ? computeModelRatioLadder(line) : null;
+  const pct = input.bestFitAumPct / 100;
+  const bestFit: Scenario = modelSd
+    ? ladder
+      ? { bear: modelRatioPrice(ladder, k.bear), base: modelRatioPrice(ladder, k.base), bull: modelRatioPrice(ladder, k.bull) }
+      : EMPTY
+    : line && bestFitAumCr !== null
+      ? {
+          bear: line.slope * bestFitAumCr * (1 - pct) + line.intercept,
+          base: line.slope * bestFitAumCr + line.intercept,
+          bull: line.slope * bestFitAumCr * (1 + pct) + line.intercept,
+        }
+      : EMPTY;
+
+  // The PE and Mcap / Sales bands: the charts' window, capped at the Ratio / Regression history's start.
+  const bandRange = input.bandRange ?? MCAP_SALES_BAND_RANGE;
+  const bandAllFrom = input.bandAllFrom ?? null;
+  const bandCapped = cappedRangeCutoff(input.mcapSalesSeries, bandRange, bandAllFrom).capped;
+
+  // PE: Fortnightly's block, FY26-discounted stage; typed PEs, else the PE band.
   const m = input.manual;
-  const peBlock = computeValuationBlock({ ...nullManual(), ...m }, input.cmpInr);
+  const peBand = chartBand(input.peSeries ?? [], bandRange, bandAllFrom);
+  const pes = multiplesFrom({ bear: m.targetPeBear, base: m.targetPeBase, bull: m.targetPeBull }, peBand, k);
+  const peBlock = computeValuationBlock(
+    { ...nullManual(), ...m, targetPeBear: pes.multiples.bear, targetPeBase: pes.multiples.base, targetPeBull: pes.multiples.bull },
+    input.cmpInr
+  );
   const pe = peBlock.fy26DiscountedPriceInr;
 
   // Mcap / Sales: the same block, revenue for PAT and the multiples for PEs.
-  const band = mcapSalesBand(input.mcapSalesSeries);
-  const fromBand = {
-    bear: m.targetMcapSalesBear == null,
-    base: m.targetMcapSalesBase == null,
-    bull: m.targetMcapSalesBull == null,
-  };
-  const multiples: Scenario = {
-    bear: m.targetMcapSalesBear ?? (band ? band.mean - band.sd : null),
-    base: m.targetMcapSalesBase ?? (band ? band.mean : null),
-    bull: m.targetMcapSalesBull ?? (band ? band.mean + band.sd : null),
-  };
+  const band = chartBand(input.mcapSalesSeries, bandRange, bandAllFrom);
+  const { multiples, fromBand } = multiplesFrom(
+    { bear: m.targetMcapSalesBear, base: m.targetMcapSalesBase, bull: m.targetMcapSalesBull },
+    band,
+    k
+  );
   const msBlock = computeValuationBlock(
     {
       ...nullManual(),
@@ -229,11 +301,19 @@ export function computeTargetPrices(input: TargetPriceInputs): TargetPriceTable 
     },
     ratioAumCr: finiteOrNull(ratioAumCr),
     bestFitAumCr: finiteOrNull(bestFitAumCr),
+    bestFitBasis,
     ratioFit: ratioFit && ratioMean !== null && ratioSd !== null ? { sessions: ratioFit.n, mean: ratioMean, sd: ratioSd } : null,
     bestFitLine: line ? { sessions: line.n, r2: line.r2, slope: line.slope } : null,
+    bestFitModel:
+      ladder && modelSd ? { modelValue: ladder.modelValue, mean: ladder.meanRatio, sd: ladder.stdDev, range: modelSd.range, maDays: modelSd.maDays } : null,
+    peMultiples: pes.multiples,
+    peFromBand: pes.fromBand,
+    peBand,
     mcapSalesMultiples: multiples,
     mcapSalesFromBand: fromBand,
     mcapSalesBand: band,
+    sdLevels,
+    bandWindow: { range: bandRange, capped: bandCapped },
   };
 }
 
