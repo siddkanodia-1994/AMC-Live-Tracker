@@ -698,3 +698,15 @@
 .aa .aa-fit-badge--strong { background: #d6efdc; color: #08711e; }
 .aa .aa-fit-badge--moderate { background: #fbefd0; color: #8a5a00; }
 .aa .aa-fit-badge--weak { background: #f8d7da; color: #a30c15; }
+
+/* The "From date" period button's inline date box (range-from-button.tsx):
+   its Apply / Cancel sit inside .vm-seg / .is-seg groups, so undo their
+   segment look here (same specificity, later in the file). */
+.aa .rf-pop { margin-left: 6px; }
+.aa .vm-seg .rf-pop button,
+.aa .is-seg .rf-pop button,
+.aa .rf-pop button { font: 500 12px/1.2 var(--pl-font-sans); letter-spacing: 0; text-transform: none; padding: 4px 9px; margin: 0; border: 1px solid var(--pl-color-border); background: var(--pl-color-bg-card); color: var(--pl-color-text); border-radius: 0; cursor: pointer; }
+.aa .vm-seg .rf-pop button.rf-apply,
+.aa .is-seg .rf-pop button.rf-apply,
+.aa .rf-pop button.rf-apply { background: var(--pl-ledger-head); border-color: var(--pl-ledger-head); color: var(--pl-on-dark); }
+.aa .rf-pop input[type="date"] { border-radius: 0; font: 500 12px/1.2 var(--pl-font-sans); }

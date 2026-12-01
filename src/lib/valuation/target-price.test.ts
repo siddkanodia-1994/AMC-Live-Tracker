@@ -183,6 +183,27 @@ describe("computeTargetPrices", () => {
     expect(t.bandWindow).toEqual({ range: "all", capped: true });
   });
 
+  it("Bands on a From date: the date, or the Ratio / Regression start when the date is earlier", () => {
+    const s = [
+      { date: "2022-06-01", value: 100 },
+      { date: "2023-01-02", value: 26 },
+      { date: "2024-06-03", value: 28 },
+      { date: "2026-10-02", value: 30 },
+    ];
+    expect(chartBand(s, "from:2024-06-01", "2023-01-02")).toEqual({ mean: 29, sd: expect.any(Number) });
+    expect(chartBand(s, "from:2020-01-01", "2023-01-02")).toEqual({ mean: 28, sd: expect.any(Number) });
+    const t = computeTargetPrices(inputs({ bandRange: "from:2020-01-01", bandAllFrom: "2026-10-01" }));
+    expect(t.bandWindow).toEqual({ range: "from:2020-01-01", capped: true });
+  });
+
+  it("Ratio and Best fit on a From date use the same days as that date's cutoff", () => {
+    const from = inputs().aumHistory[Math.floor(inputs().aumHistory.length / 2)].date;
+    const t = computeTargetPrices(inputs({ ratioRange: `from:${from}` }));
+    const r = computeRegressionResult(inputs().aumHistory, inputs().stockPriceSeries, { maWindow: 45, extraLagDays: 0, range: `from:${from}` })!;
+    expect(t.ratioFit?.mean).toBeCloseTo(r.ratioMean!, 12);
+    expect(t.ratioFit?.sessions).toBeLessThan(computeTargetPrices(inputs({ ratioRange: "all" })).ratioFit!.sessions);
+  });
+
   it("Best fit on AUM −/+ % (the default) ignores the SD setting", () => {
     const plain = computeTargetPrices(inputs());
     const shifted = computeTargetPrices(inputs({ sdLevels: { base: -1, spread: 2 } }));

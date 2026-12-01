@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StockCorrelationDefaults } from "./correlation-defaults";
 import type { AmcStockCorrelationEntry } from "./correlation-summary";
 import { DEFAULT_WHAT_IF_AUM_DAYS } from "./aum-what-if";
-import { allRangeLabel, aumHistoryWindow, currentPriceOf, fitHistoryWindow, longerThanDataNote, liveFairValueAum, predictorStartAum, savedFitView, savedPredictorInput, savedRegressionConfig, whatIfDaysOf } from "./fit-section-inputs";
+import { allRangeLabel, aumHistoryWindow, currentPriceOf, fitHistoryWindow, fromRangeLabel, fromRangeStart, longerThanDataNote, liveFairValueAum, periodShortLabel, predictorStartAum, savedFitView, savedPredictorInput, savedRegressionConfig, whatIfDaysOf } from "./fit-section-inputs";
 
 const ENTRY = {
   slug: "sbi-mutual-fund",
@@ -79,5 +79,36 @@ describe("4Y against the data", () => {
   it("aumHistoryWindow spans the daily AUM history, whatever the share price", () => {
     const e = { aumHistory: [{ date: "2023-01-02" }, { date: "2026-11-30" }], stockPriceSeries: [{ date: "2026-07-21", priceInr: 1 }] } as unknown as AmcStockCorrelationEntry;
     expect(allRangeLabel(aumHistoryWindow(e))).toBe("All · 3.9Y");
+  });
+});
+
+describe("From date against each AMC's history", () => {
+  const e = (aum: string, price: string, last: string) =>
+    ({ aumHistory: [{ date: aum, liveAumCr: 1 }], stockPriceSeries: [{ date: price, priceInr: 1 }, { date: last, priceInr: 1 }] }) as unknown as AmcStockCorrelationEntry;
+  const hdfc = fitHistoryWindow(e("2023-01-02", "2023-01-02", "2026-11-30"));
+  const icici = fitHistoryWindow(e("2023-01-02", "2025-12-19", "2026-11-30"));
+  it("says why the window starts where it does", () => {
+    expect(hdfc?.startsAt).toBe("data");
+    expect(icici?.startsAt).toBe("listing");
+  });
+  it("2 Jan 2023: HDFC from the date, ICICI Pru from its listing, each with its years", () => {
+    expect(fromRangeLabel("from:2023-01-02", hdfc)).toBe("From 2 Jan 2023 · 3.9Y");
+    expect(fromRangeLabel("from:2023-01-02", icici)).toBe("From 19 Dec 2025 · 0.9Y");
+    expect(fromRangeStart("from:2023-01-02", icici)).toBe("2025-12-19");
+    expect(longerThanDataNote("from:2023-01-02", hdfc)).toBeNull();
+    expect(longerThanDataNote("from:2023-01-02", icici)).toBe("Listed 19 Dec 2025, after 2 Jan 2023: starting at listing");
+  });
+  it("a date before the daily data starts at 2 Jan 2023 and says so", () => {
+    expect(fromRangeLabel("from:2020-01-01", hdfc)).toBe("From 2 Jan 2023 · 3.9Y");
+    expect(longerThanDataNote("from:2020-01-01", hdfc)).toBe("Data starts 2 Jan 2023: starting there");
+  });
+  it("a later date keeps it, and sentences use the years", () => {
+    expect(fromRangeLabel("from:2024-06-01", hdfc)).toBe("From 1 Jun 2024 · 2.5Y");
+    expect(periodShortLabel("from:2024-06-01", hdfc)).toBe("2.5Y");
+    expect(periodShortLabel("3y", hdfc)).toBe("3Y");
+  });
+  it("presets and no window", () => {
+    expect(fromRangeLabel("3y", hdfc)).toBe("From date");
+    expect(fromRangeLabel("from:2023-01-02", null)).toBe("From 2 Jan 2023");
   });
 });

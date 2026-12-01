@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
-import { allRangeLabel, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
-import { cappedRangeCutoff, filterByCutoff, RANGE_OPTIONS, type RangeOption } from "@/lib/aum/date-range";
+import { allRangeLabel, fromRangeLabel, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
+import { cappedRangeCutoff, filterByCutoff, isFromRange, RANGE_OPTIONS, rangeLabel as rangeLabelOf, yearsBetween, type RangeOption } from "@/lib/aum/date-range";
+import { RangeFromButton } from "@/components/amc/range-from-button";
 import { computeBands, formatDayMonthYear, niceYAxis, rangeTicks, VALUATION_BAND_DEFAULT_RANGE, type Bands } from "@/lib/valuation/bands";
 import type { ValuationPoint } from "@/lib/valuation/store";
 import { withLiveValuationPoint, type PriceClose } from "@/lib/valuation/provisional";
@@ -118,7 +119,7 @@ function ValuationBandChart({
   if (!bands || !yAxis) {
     return <div className="rounded-lg border bg-card p-6 text-sm text-muted-foreground">Not enough {label} data for this range.</div>;
   }
-  const rangeLabel = RANGE_OPTIONS.find((o) => o.value === range)?.label ?? range;
+  const rangeLabel = rangeLabelOf(range);
   const span = `${formatDayMonthYear(rows[0].date)} to ${formatDayMonthYear(rows[rows.length - 1].date)}`;
   const chips = [
     { text: `Current ${bands.current.toFixed(1)}x`, strong: true },
@@ -130,7 +131,13 @@ function ValuationBandChart({
   return (
     <div className="space-y-2 rounded-lg border bg-card p-4">
       <p className="text-center text-sm text-foreground/80">
-        {companyName} | {label} – {capped && allWindow ? `last ${allWindow.years.toFixed(1)}Y` : range === "all" ? "all history" : `last ${rangeLabel}`} ({span})
+        {companyName} | {label} – {isFromRange(range)
+          ? `last ${yearsBetween(rows[0].date, rows[rows.length - 1].date).toFixed(1)}Y`
+          : capped && allWindow
+            ? `last ${allWindow.years.toFixed(1)}Y`
+            : range === "all"
+              ? "all history"
+              : `last ${rangeLabel}`} ({span})
       </p>
       <div className="flex flex-wrap justify-center gap-1.5">
         {chips.map((c) => (
@@ -201,7 +208,19 @@ function ValuationBandChart({
   );
 }
 
-function ValuationRangeToggle({ value, onChange, allLabel }: { value: RangeOption; onChange: (v: RangeOption) => void; allLabel?: string }) {
+function ValuationRangeToggle({
+  value,
+  onChange,
+  allLabel,
+  fromLabel,
+  maxDate,
+}: {
+  value: RangeOption;
+  onChange: (v: RangeOption) => void;
+  allLabel?: string;
+  fromLabel: string;
+  maxDate?: string;
+}) {
   // Same look as the tab's own ButtonGroup controls.
   return (
     <div className="flex items-center gap-1.5" role="group" aria-label="Valuation range">
@@ -220,6 +239,15 @@ function ValuationRangeToggle({ value, onChange, allLabel }: { value: RangeOptio
           {o.value === "all" && allLabel ? allLabel : o.label}
         </button>
       ))}
+      <RangeFromButton
+        value={value}
+        onChange={onChange}
+        label={fromLabel}
+        max={maxDate}
+        buttonClassName={(active) =>
+          active ? "rounded-md bg-foreground px-2 py-1 text-xs text-background" : "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+        }
+      />
     </div>
   );
 }
@@ -263,6 +291,13 @@ export function ValuationBandCharts({
     () => (data ? withLiveValuationPoint(data.points, priceSeries?.at(-1), priceSeries ?? []) : []),
     [data, priceSeries]
   );
+  // The PE days' own span: the From date label's start and years where there
+  // is no Ratio / Regression window (Stock Correlation).
+  const ownWindow = useMemo<FitHistoryWindow | null>(() => {
+    const first = points.find((p) => p.pe !== null || p.mcapToSales !== null)?.date;
+    const last = points.at(-1)?.date;
+    return first && last ? { from: first, to: last, years: yearsBetween(first, last), startsAt: "data" } : null;
+  }, [points]);
   // Kept across AMC switches: this component stays mounted, only `slug` changes.
   const [ownRange, setOwnRange] = useState<RangeOption>(DEFAULT_RANGE);
   const [picked, setPicked] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
@@ -317,7 +352,13 @@ export function ValuationBandCharts({
               ))}
             </select>
           </div>
-          <ValuationRangeToggle value={range} onChange={setRange} allLabel={allWindow ? allRangeLabel(allWindow) : undefined} />
+          <ValuationRangeToggle
+            value={range}
+            onChange={setRange}
+            allLabel={allWindow ? allRangeLabel(allWindow) : undefined}
+            fromLabel={fromRangeLabel(range, allWindow ?? ownWindow)}
+            maxDate={(allWindow ?? ownWindow)?.to}
+          />
         </div>
       </div>
       {data?.staleSince && (

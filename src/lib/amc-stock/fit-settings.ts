@@ -2,7 +2,7 @@
 // avg, Levels): validated here, apart from the DB-bound defaults module, so
 // the save route's rules are unit-testable.
 
-import { RANGE_OPTIONS, type RangeOption } from "../aum/date-range";
+import { isRangeOption, RANGE_OPTIONS, type RangeOption } from "../aum/date-range";
 
 export interface FitSettings {
   fitRange: RangeOption;
@@ -32,8 +32,8 @@ export function resolveFitSettings(
   const fitMaDays = body?.fitMaDays ?? stored.fitMaDays;
   const fitAumOnlyAveraging = body?.fitAumOnlyAveraging ?? stored.fitAumOnlyAveraging;
   const fitLevelsCorrelation = body?.fitLevelsCorrelation ?? stored.fitLevelsCorrelation;
-  if (!RANGE_OPTIONS.some((o) => o.value === fitRange)) {
-    return { ok: false, error: `fitRange must be one of ${RANGE_OPTIONS.map((o) => o.value).join(", ")}` };
+  if (!isRangeOption(fitRange)) {
+    return { ok: false, error: `fitRange must be one of ${RANGE_OPTIONS.map((o) => o.value).join(", ")}, or from:YYYY-MM-DD` };
   }
   if (!isFitMaDays(fitMaDays)) return { ok: false, error: "fitMaDays must be a whole number of days from 1 to 250" };
   if (typeof fitAumOnlyAveraging !== "boolean") return { ok: false, error: "fitAumOnlyAveraging must be a boolean" };

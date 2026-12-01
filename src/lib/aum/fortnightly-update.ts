@@ -14,7 +14,7 @@ import {
   alignSeriesByDate,
   type DatedValue,
 } from "./series-math";
-import { computeRangeCutoffDate, filterByCutoff } from "./date-range";
+import { computeRangeCutoffDate, filterByCutoff, rangeLabel } from "./date-range";
 import { computeMonthlyGrowthRows, computeSummaryViewData, type FlowAdjustment, type MonthlyGrowthRow, type QuarterRow } from "./summary-view";
 import { getAmcAumHistory, getAmcListedStockPriceHistoryForIsins, getEffectiveNetFlowForPeriod, type AmcStockPricePoint } from "./history";
 import { getAmcScoreForOverviewName, type AmcScoreCard } from "./amc-score";
@@ -406,7 +406,7 @@ function computeRatioSection(
     fairValueAtMeanInr: fairValueAtMean,
     correlationPct: corrStats?.r ?? null,
     rSquared: corrStats?.r2 ?? null,
-    timePeriodLabel: RANGE_LABELS[settings.range] ?? settings.range,
+    timePeriodLabel: RANGE_LABELS[settings.range] ?? rangeLabel(settings.range),
     avgAumDays: settings.maDays,
   };
 }

@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { allRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
-import { RANGE_OPTIONS, type RangeOption } from "@/lib/aum/date-range";
+import { allRangeLabel, fromRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
+import { fromRangeDate, RANGE_OPTIONS, rangeMonths, type RangeOption } from "@/lib/aum/date-range";
+import { RangeFromButton } from "@/components/amc/range-from-button";
 import type { MonthlyFlowPoint } from "@/lib/aum/industry-flows";
 import { buildIndustrySipLedger, buildIndustrySipSeries, meanSdPopulation, monthKey, monthLabel, monthShortLabel, type IndustrySipRow } from "@/lib/aum/industry-sip";
 import { formatLedgerInr, formatLedgerPct } from "@/lib/aum/period-ledger";
@@ -96,8 +97,10 @@ function TrendPanel({
   const full = useMemo(() => buildSeries(points), [points]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
   const { series, capped } = useMemo(() => {
-    const months = RANGE_OPTIONS.find((r) => r.value === range)?.months;
-    const last = months ? full.slice(-months) : full;
+    // A From date keeps its month onward (monthly data: 15 Jun 2024 keeps June).
+    const from = fromRangeDate(range);
+    const months = rangeMonths(range);
+    const last = from ? full.filter((p) => p.key >= monthKey(from)) : months ? full.slice(-months) : full;
     const isCapped = startKey !== null && last.length > 0 && last[0].key < startKey;
     return { series: isCapped ? last.filter((p) => p.key >= startKey) : last, capped: isCapped };
   }, [full, range, startKey]);
@@ -119,6 +122,9 @@ function TrendPanel({
       <div className="is-ctrl">
         <span>Range</span>
         <Segment label="Date range" options={rangeOptions} value={range} onChange={setRange} />
+        <span className="is-seg">
+          <RangeFromButton value={range} onChange={setRange} label={fromRangeLabel(range, allWindow)} max={allWindow?.to} />
+        </span>
         <Segment
           label="Chart mode"
           options={[

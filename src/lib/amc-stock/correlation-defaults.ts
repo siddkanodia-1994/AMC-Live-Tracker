@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { appSettings } from "../db/schema";
-import { RANGE_OPTIONS, type RangeOption } from "../aum/date-range";
+import { isRangeOption, type RangeOption } from "../aum/date-range";
 import { RATIO_BASIS_OPTIONS, type RatioBasis } from "../aum/series-math";
 import { EXTRA_LAG_OPTIONS } from "./regression-engine";
 import accordCodes from "../../../data/amc-accord-codes.json";
@@ -143,10 +143,6 @@ export function sanitizeAumInputs(value: unknown): Record<string, number> | null
     if (LISTED_AMC_SLUGS.has(slug) && typeof v === "number" && Number.isFinite(v) && v > 0 && v < MAX_AUM_INPUT_CR) out[slug] = v;
   }
   return out;
-}
-
-function isRangeOption(value: unknown): value is RangeOption {
-  return typeof value === "string" && RANGE_OPTIONS.some((o) => o.value === value);
 }
 
 function isRatioBasis(value: unknown): value is RatioBasis {

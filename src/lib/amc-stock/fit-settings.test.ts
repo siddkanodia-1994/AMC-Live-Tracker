@@ -21,6 +21,9 @@ describe("resolveFitSettings", () => {
 
   it("rejects a bad value instead of saving it", () => {
     expect(resolveFitSettings({ fitRange: "5y" }, stored, NOW).ok).toBe(false);
+    expect(resolveFitSettings({ fitRange: "from:2023-02-30" }, stored, NOW).ok).toBe(false);
+    const r = resolveFitSettings({ fitRange: "from:2023-01-02" }, stored, NOW);
+    expect(r.ok && r.value.fitRange).toBe("from:2023-01-02");
     expect(resolveFitSettings({ fitMaDays: 0 }, stored, NOW).ok).toBe(false);
     expect(resolveFitSettings({ fitMaDays: 20.5 }, stored, NOW).ok).toBe(false);
     expect(resolveFitSettings({ fitMaDays: "45" }, stored, NOW).ok).toBe(false);

@@ -22,7 +22,8 @@ import { FitStatGrid } from "./fit-stat-strip";
 import { computeFitCorrelation } from "@/lib/amc-stock/fit-stats";
 import type { StockCorrelationDefaults } from "@/lib/amc-stock/correlation-defaults";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
-import { RANGE_OPTIONS, type RangeOption } from "@/lib/aum/date-range";
+import { isFromRange, RANGE_OPTIONS, rangeLabel, type RangeOption } from "@/lib/aum/date-range";
+import { RangeFromButton } from "@/components/amc/range-from-button";
 import { formatPct, formatPriceInr, formatShortDateWithYear } from "@/lib/utils/format";
 import { formatLedgerInr, formatLedgerPct } from "@/lib/aum/period-ledger";
 import { computeValuationBlock } from "@/lib/valuation/valuation-block";
@@ -38,8 +39,10 @@ import { buildTargetPriceInputs, resolveValuationSettings, type ValuationSetting
 import {
   allRangeLabel,
   fitHistoryWindow,
+  fromRangeLabel,
   liveFairValueAum,
   longerThanDataNote,
+  periodShortLabel,
   predictorStartAum,
   savedFitView,
   savedPredictorInput,
@@ -302,10 +305,6 @@ const RATIO_LADDER_LABELS: Record<(typeof RATIO_LADDER_SDS)[number], string> = {
   [-2]: "−2 SD",
 };
 
-function rangeLabelOf(range: RangeOption): string {
-  return RANGE_OPTIONS.find((o) => o.value === range)?.label ?? range;
-}
-
 function savedMaInput(maDays: number): string {
   return maDays > 0 ? String(maDays) : "";
 }
@@ -380,6 +379,10 @@ export function useFitControls(defaults: StockCorrelationDefaults | undefined): 
           fitMaDays: maDaysImmediate,
           fitAumOnlyAveraging: aumOnlyAveraging,
           fitLevelsCorrelation: levelsCorrelation,
+          // A From date is saved as every parameter's default: the Target
+          // Price's Ratio and Best fit periods too (the PE / Mcap-Sales charts
+          // and Best fit on Model SD already follow this period).
+          ...(isFromRange(range) ? { valuationRatioRange: range, bestFitRange: range } : {}),
         }),
       });
       if (!res.ok) {
@@ -388,7 +391,11 @@ export function useFitControls(defaults: StockCorrelationDefaults | undefined): 
       }
       await globalMutate((key) => typeof key === "string" && key.startsWith("/api/amc-stock-correlations"));
       reset();
-      toast.success("Saved as the Ratio / Regression default for everyone");
+      toast.success(
+        isFromRange(range)
+          ? `Saved for everyone: ${rangeLabel(range)} for Ratio, Regression, the PE / Mcap-Sales charts and the Target Price periods`
+          : "Saved as the Ratio / Regression default for everyone"
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -407,7 +414,7 @@ export function useFitControls(defaults: StockCorrelationDefaults | undefined): 
     levelsCorrelation,
     setLevelsCorrelation: setLevelsChoice,
     onSaved,
-    savedLabel: `${RANGE_OPTIONS.find((o) => o.value === savedRange)?.label ?? savedRange} · ${savedMa > 1 ? `${savedMa}D` : "Latest"}`,
+    savedLabel: `${rangeLabel(savedRange)} · ${savedMa > 1 ? `${savedMa}D` : "Latest"}`,
     savedAt: defaults?.fitSavedAt ?? null,
     reset,
     saving,
@@ -448,11 +455,17 @@ function FitToolbar({
   showAumOnly,
   levelsTitle,
   allLabel,
+  fromLabel,
+  maxDate,
   note,
 }: {
   controls: FitControls;
   showAumOnly: boolean;
   levelsTitle: string;
+  /** The From date button's text once picked: "From 2 Jan 2023 · 3.9Y" (this AMC's start and years). */
+  fromLabel: string;
+  /** The latest data day: no later start date can be picked. */
+  maxDate?: string;
   /** The All button's text: "All · 3.9Y", the years of this AMC's Ratio / Regression history. */
   allLabel: string;
   /** Shown when the period reaches back past the data (4Y today): "Only 3.9Y of data: showing all of it". */
@@ -487,6 +500,15 @@ function FitToolbar({
             {o.value === "all" ? allLabel : o.label}
           </button>
         ))}
+        <RangeFromButton
+          value={controls.range}
+          onChange={controls.setRange}
+          label={fromLabel}
+          max={maxDate}
+          buttonClassName={(active) =>
+            active ? "rounded-md bg-foreground px-2 py-1 text-xs text-background" : "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+          }
+        />
       </div>
       {note && <span className="text-xs text-muted-foreground">{note}</span>}
       <label htmlFor="aa-fit-ma" className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -567,6 +589,8 @@ export function RatioSection({
         showAumOnly
         levelsTitle="Corr/R² use the two series' raw values directly instead of their day-over-day % change"
         allLabel={allRangeLabel(fitHistoryWindow(entry))}
+        fromLabel={fromRangeLabel(range, fitHistoryWindow(entry))}
+        maxDate={fitHistoryWindow(entry)?.to}
         note={longerThanDataNote(range, fitHistoryWindow(entry))}
       />
       <div className="aa-reused">
@@ -581,7 +605,7 @@ export function RatioSection({
             priceIsLive={priceIsLive}
             maDays={maDays}
             aumOnlyAveraging={aumOnlyAveraging}
-            rangeLabel={rangeLabelOf(range)}
+            rangeLabel={periodShortLabel(range, fitHistoryWindow(entry))}
             tradingSymbol={entry.tradingSymbol}
           />
         </AsideCard>
@@ -707,6 +731,8 @@ export function RegressionSection({
         controls={controls}
         showAumOnly={false}
         allLabel={allRangeLabel(fitHistoryWindow(entry))}
+        fromLabel={fromRangeLabel(range, fitHistoryWindow(entry))}
+        maxDate={fitHistoryWindow(entry)?.to}
         note={longerThanDataNote(range, fitHistoryWindow(entry))}
         levelsTitle="On: Price regressed on the AUM MA level. Off: the daily % change in the raw share price regressed on the daily % change in the AUM MA, with the target at live AUM vs its 45-day average"
       />
@@ -972,7 +998,7 @@ function dayText(days: number): string {
 }
 
 function rangeText(range: RangeOption): string {
-  return RANGE_OPTIONS.find((o) => o.value === range)?.label ?? range;
+  return rangeLabel(range);
 }
 
 function WeightSelect({ value, label, onChange }: { value: number; label: string; onChange: (v: number) => void }) {
@@ -1407,7 +1433,8 @@ export function ValuationModelSection({
   // Price's PE and Mcap / Sales bands are measured over this same window.
   const [chartPick, setChartPick] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
   const chartRange = chartPick && chartPick.under === fitRange ? chartPick.range : fitRange;
-  const bandWindowText = (t: TargetPriceTable) => (t.bandWindow.capped ? allRangeLabel(fitWindow) : rangeText(t.bandWindow.range));
+  const bandWindowText = (t: TargetPriceTable) =>
+    isFromRange(t.bandWindow.range) ? fromRangeLabel(t.bandWindow.range, fitWindow) : t.bandWindow.capped ? allRangeLabel(fitWindow) : rangeText(t.bandWindow.range);
   // AMC Analytics' own PE multiples (overrides of the PE band), shared by everyone.
   const { data: peData } = usePeOverrides();
   const peOverride = peData?.overrides[slug] ?? null;
@@ -1765,6 +1792,8 @@ export function ValuationModelSection({
                       onChange={(v) => setPeriodPicks((p) => ({ ...p, ratio: v }))}
                       label="Ratio period"
                       allLabel={allRangeLabel(fitWindow)}
+                      fromLabel={fromRangeLabel(settings.ratioRange, fitWindow)}
+                      maxDate={fitWindow?.to}
                     />
                   </td>
                 </tr>
@@ -1811,6 +1840,8 @@ export function ValuationModelSection({
                       onChange={(v) => setPeriodPicks((p) => ({ ...p, bestFit: v }))}
                       label="Best fit period"
                       allLabel={allRangeLabel(fitWindow)}
+                      fromLabel={fromRangeLabel(settings.bestFitRange, fitWindow)}
+                      maxDate={fitWindow?.to}
                     />
                   </td>
                 </tr>
@@ -1974,7 +2005,21 @@ function CustomAumInput({ value, onChange, label }: { value: number | null; onCh
   );
 }
 
-function RangeButtons({ value, onChange, label, allLabel }: { value: RangeOption; onChange: (v: RangeOption) => void; label: string; allLabel?: string }) {
+function RangeButtons({
+  value,
+  onChange,
+  label,
+  allLabel,
+  fromLabel,
+  maxDate,
+}: {
+  value: RangeOption;
+  onChange: (v: RangeOption) => void;
+  label: string;
+  allLabel?: string;
+  fromLabel: string;
+  maxDate?: string;
+}) {
   return (
     <div className="vm-seg" role="group" aria-label={label}>
       {RANGE_OPTIONS.map((o) => (
@@ -1982,6 +2027,7 @@ function RangeButtons({ value, onChange, label, allLabel }: { value: RangeOption
           {o.value === "all" && allLabel ? allLabel : o.label}
         </button>
       ))}
+      <RangeFromButton value={value} onChange={onChange} label={fromLabel} max={maxDate} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import type { RangeOption } from "../aum/date-range";
+import { rangeMonths, type PresetRange, type RangeOption } from "../aum/date-range";
 
 // Pure helpers for the Stock Correlation tab's PE and Mcap/Sales band
 // charts: the mean / ±1 / ±2 SD lines over whatever window is shown, and
@@ -58,7 +58,9 @@ export function formatDayMonthYear(date: string): string {
   return `${formatDayMonth(date)}-${date.slice(2, 4)}`;
 }
 
-const TICK_PLAN: Record<RangeOption, { unit: "week" | "month"; every: number; format: (d: string) => string }> = {
+type TickPlan = { unit: "week" | "month"; every: number; format: (d: string) => string };
+
+const TICK_PLAN: Record<PresetRange, TickPlan> = {
   "6m": { unit: "week", every: 2, format: formatDayMonth },
   "1y": { unit: "month", every: 1, format: formatMonthYear },
   "2y": { unit: "month", every: 1, format: formatMonthYear },
@@ -66,6 +68,20 @@ const TICK_PLAN: Record<RangeOption, { unit: "week" | "month"; every: number; fo
   "4y": { unit: "month", every: 3, format: formatMonthYear },
   all: { unit: "month", every: 3, format: formatMonthYear },
 };
+
+/**
+ * A preset's own plan; a "From date" period (any length) gets the plan of the
+ * shortest preset that covers its span, so 14 months ticks like 2Y.
+ */
+function tickPlanFor(dates: string[], range: RangeOption): TickPlan {
+  if (range in TICK_PLAN) return TICK_PLAN[range as PresetRange];
+  if (dates.length < 2) return TICK_PLAN["6m"];
+  const [y0, m0] = dates[0].split("-").map(Number);
+  const [y1, m1] = dates[dates.length - 1].split("-").map(Number);
+  const span = (y1 - y0) * 12 + (m1 - m0);
+  const presets: PresetRange[] = ["6m", "1y", "2y", "3y", "4y"];
+  return TICK_PLAN[presets.find((p) => span <= (rangeMonths(p) ?? 0)) ?? "all"];
+}
 
 function bucketOf(date: string, unit: "week" | "month", every: number): number {
   const [y, m] = date.split("-").map(Number);
@@ -82,7 +98,7 @@ function bucketOf(date: string, unit: "week" | "month", every: number): number {
  * that begins mid-month doesn't put a stray label hard against the y-axis.
  */
 export function rangeTicks(dates: string[], range: RangeOption): { index: number; label: string }[] {
-  const plan = TICK_PLAN[range];
+  const plan = tickPlanFor(dates, range);
   const ticks: { index: number; label: string }[] = [];
   let prev: number | null = null;
   dates.forEach((date, i) => {

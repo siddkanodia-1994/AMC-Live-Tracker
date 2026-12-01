@@ -20,7 +20,9 @@ import {
   RATIO_BASIS_OPTIONS,
   type RatioBasis,
 } from "@/lib/aum/series-math";
-import { RANGE_OPTIONS, computeRangeCutoffDate, filterByCutoff, type RangeOption } from "@/lib/aum/date-range";
+import { RANGE_OPTIONS, computeRangeCutoffDate, filterByCutoff, isFromRange, rangeLabel as rangeLabelOf, yearsBetween, type RangeOption } from "@/lib/aum/date-range";
+import { fitHistoryWindow, fromRangeLabel, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
+import { RangeFromButton } from "./range-from-button";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { EXTRA_LAG_OPTIONS, MA_WINDOW_OPTIONS, computeRegressionResult, type ExtraLagDays } from "@/lib/amc-stock/regression-engine";
 import {
@@ -181,6 +183,25 @@ function AumWhatIfCells({
 // table's own control row AND the regression deep-dive section's local
 // copy of the same controls (same underlying state either way, per the
 // user's own confirmation: changing either place updates both).
+// The Range buttons plus the "From date" button (one date for every AMC;
+// those listed after it start at listing).
+function RangeGroup({ value, onChange, fromLabel, maxDate }: { value: RangeOption; onChange: (v: RangeOption) => void; fromLabel: string; maxDate?: string }) {
+  const pill = (active: boolean) =>
+    active ? "rounded-md bg-foreground px-2 py-1 text-xs text-background" : "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground";
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Range">
+      <span className="text-xs text-muted-foreground">Range</span>
+      {RANGE_OPTIONS.map((o) => (
+        <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)} className={pill(o.value === value)}>
+          {o.label}
+        </button>
+      ))}
+      <RangeFromButton value={value} onChange={onChange} label={fromLabel} max={maxDate} buttonClassName={pill} />
+      {isFromRange(value) && <span className="text-xs text-muted-foreground">AMCs listed after it start at listing</span>}
+    </div>
+  );
+}
+
 function ButtonGroup<T extends string | number>({
   label,
   options,
@@ -878,7 +899,7 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
       const { utils, writeFileXLSX } = await import("xlsx");
       const workbook = utils.book_new();
 
-      const rangeLabel = RANGE_OPTIONS.find((o) => o.value === range)?.label ?? range;
+      const rangeLabel = rangeLabelOf(range);
       const settingsRows = [
         { Setting: "Period", Value: rangeLabel },
         { Setting: "Moving avg (days)", Value: maDaysInput === "" ? 0 : maDays },
@@ -895,7 +916,7 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
       }
 
       const dateStamp = new Date().toISOString().slice(0, 10);
-      writeFileXLSX(workbook, `Stock_Correlation_${rangeLabel}_${dateStamp}.xlsx`);
+      writeFileXLSX(workbook, `Stock_Correlation_${rangeLabel.replace(/\s+/g, "_")}_${dateStamp}.xlsx`);
     } finally {
       setIsDownloading(false);
     }
@@ -912,6 +933,18 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
 
   const [chartAmcSlug, setChartAmcSlug] = useState(EXPLAINER_AMC_SLUG);
   const chartEntry = useMemo(() => data?.amcs.find((a) => a.slug === chartAmcSlug) ?? null, [data, chartAmcSlug]);
+  // The whole table's span (earliest AUM day to the latest price), for the
+  // From date button's start and years; each AMC's own rows start at its listing.
+  const dataWindow = useMemo<FitHistoryWindow | null>(() => {
+    const amcs = data?.amcs ?? [];
+    const froms = amcs.map((a) => a.aumHistory[0]?.date).filter((d): d is string => !!d);
+    const tos = amcs.map((a) => a.stockPriceSeries.at(-1)?.date).filter((d): d is string => !!d);
+    if (!froms.length || !tos.length) return null;
+    const from = froms.reduce((a, b) => (a < b ? a : b));
+    const to = tos.reduce((a, b) => (a > b ? a : b));
+    return from <= to ? { from, to, years: yearsBetween(from, to), startsAt: "data" } : null;
+  }, [data]);
+  const tableFromLabel = fromRangeLabel(range, dataWindow);
   // The valuation charts' own AMC dropdown -- same AMCs and order as the
   // deep-dive dropdown, labelled by the listed company's name.
   const valuationAmcOptions = useMemo(
@@ -997,7 +1030,7 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
           </p>
         </details>
         <div className="flex flex-wrap items-center gap-3">
-          <ButtonGroup label="Range" options={RANGE_OPTIONS} value={range} onChange={setRange} />
+          <RangeGroup value={range} onChange={setRange} fromLabel={tableFromLabel} maxDate={dataWindow?.to} />
           <div className="flex items-center gap-2">
             <label htmlFor="summary-ratio-basis" className="text-xs text-muted-foreground">
               Ratio basis
@@ -1283,6 +1316,8 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
             aumOnlyAveraging={aumOnlyAveraging}
             levelsCorrelation={levelsCorrelation}
             showReportedAum={false}
+            fromLabel={fromRangeLabel(range, fitHistoryWindow(chartEntry))}
+            fromMaxDate={fitHistoryWindow(chartEntry)?.to}
           />
         )}
       </div>
@@ -1316,7 +1351,7 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-4 rounded-lg border bg-background p-3">
-            <ButtonGroup label="Range" options={RANGE_OPTIONS} value={range} onChange={setRange} />
+            <RangeGroup value={range} onChange={setRange} fromLabel={tableFromLabel} maxDate={dataWindow?.to} />
             <MovingAvgDaysControl value={maDaysInput} onChange={setMaDaysInput} idPrefix="deep-dive" />
             <ButtonGroup label="Extra Lag" options={EXTRA_LAG_OPTIONS} value={extraLagDays} onChange={setExtraLagDays} />
             {chartR2ByWindow && (

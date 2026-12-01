@@ -6,7 +6,7 @@ import {
   MAX_AUM_INPUT_CR,
   WHAT_IF_AUM_DAYS_OPTIONS,
 } from "@/lib/amc-stock/aum-what-if";
-import { RANGE_OPTIONS } from "@/lib/aum/date-range";
+import { isRangeOption, RANGE_OPTIONS } from "@/lib/aum/date-range";
 import { RATIO_BASIS_OPTIONS } from "@/lib/aum/series-math";
 import { EXTRA_LAG_OPTIONS } from "@/lib/amc-stock/regression-engine";
 import { resolveFitSettings } from "@/lib/amc-stock/fit-settings";
@@ -35,8 +35,8 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
 
   const range = body?.range;
-  if (!RANGE_OPTIONS.some((o) => o.value === range)) {
-    return NextResponse.json({ error: `range must be one of ${RANGE_OPTIONS.map((o) => o.value).join(", ")}` }, { status: 400 });
+  if (!isRangeOption(range)) {
+    return NextResponse.json({ error: `range must be one of ${RANGE_OPTIONS.map((o) => o.value).join(", ")}, or from:YYYY-MM-DD` }, { status: 400 });
   }
   const maDays = Number(body?.maDays);
   if (!Number.isFinite(maDays) || maDays < 0) {
@@ -103,11 +103,11 @@ export async function POST(request: Request) {
   const bestFitRange = body?.bestFitRange ?? stored.bestFitRange;
   const valuationRatioHistoryDays = body?.valuationRatioHistoryDays ?? stored.valuationRatioHistoryDays;
   const bestFitMaDays = body?.bestFitMaDays ?? stored.bestFitMaDays;
-  const rangeChoices = RANGE_OPTIONS.map((o) => o.value).join(", ");
-  if (!RANGE_OPTIONS.some((o) => o.value === valuationRatioRange)) {
+  const rangeChoices = `${RANGE_OPTIONS.map((o) => o.value).join(", ")}, or from:YYYY-MM-DD`;
+  if (!isRangeOption(valuationRatioRange)) {
     return NextResponse.json({ error: `valuationRatioRange must be one of ${rangeChoices}` }, { status: 400 });
   }
-  if (!RANGE_OPTIONS.some((o) => o.value === bestFitRange)) {
+  if (!isRangeOption(bestFitRange)) {
     return NextResponse.json({ error: `bestFitRange must be one of ${rangeChoices}` }, { status: 400 });
   }
   const dayRange = `a whole number of days from ${MIN_VALUATION_AVG_DAYS} to ${MAX_VALUATION_AVG_DAYS}`;

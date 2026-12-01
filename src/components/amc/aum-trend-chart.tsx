@@ -13,6 +13,7 @@ import {
   type DatedValue,
 } from "@/lib/aum/series-math";
 import { RANGE_OPTIONS, filterByRange, computeRangeCutoffDate, filterByCutoff, type RangeOption } from "@/lib/aum/date-range";
+import { RangeFromButton } from "./range-from-button";
 
 // Padding added above/below the combined (live + reported) data range, as a
 // fraction of that range, so the line doesn't sit flush against the plot
@@ -250,6 +251,8 @@ export function AumTrendChart({
   showReportedAum = true,
   initialView = "absolute",
   hideRangeControls = false,
+  fromLabel,
+  fromMaxDate,
 }: {
   data: AumHistoryPoint[];
   mode?: "absolute" | "change";
@@ -292,6 +295,11 @@ export function AumTrendChart({
   // own (controlled) ones elsewhere. Only AMC Analytics' Ratio section does,
   // from its sticky toolbar; everywhere else they stay.
   hideRangeControls?: boolean;
+  // The "From date" button's text once picked ("From 2 Jan 2023 · 3.9Y");
+  // given (Stock Correlation), the Range buttons end with a From date
+  // button, and fromMaxDate caps the date box at the latest data day.
+  fromLabel?: string;
+  fromMaxDate?: string;
 }) {
   const [showStockPrice, setShowStockPrice] = useState(true);
   // Which body/caption this chart currently renders -- "ratio" swaps the
@@ -515,6 +523,17 @@ export function AumTrendChart({
           {o.label}
         </button>
       ))}
+      {fromLabel !== undefined && (
+        <RangeFromButton
+          value={range}
+          onChange={setRange}
+          label={fromLabel}
+          max={fromMaxDate}
+          buttonClassName={(active) =>
+            active ? "rounded-md bg-foreground px-2 py-1 text-xs text-background" : "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+          }
+        />
+      )}
     </div>
   );
   // Only rendered when hasStockPrice -- a ratio needs both series, so this

@@ -99,6 +99,15 @@ describe("rangeTicks", () => {
     expect(f.slice(0, 3).map((t) => t.label)).toEqual(["04-May", "18-May", "01-Jun"]);
   });
 
+  it("a From date ticks like the shortest preset that covers it", () => {
+    // 2 Jan 2023 → Nov 2026 (46 months): quarterly, like 4Y.
+    expect(rangeTicks(from("2023-01-02"), "from:2023-01-02").slice(0, 3).map((t) => t.label)).toEqual(["Jan-23", "Apr-23", "Jul-23"]);
+    // 1 Jun 2025 → Nov 2026 (17 months): monthly, like 2Y.
+    expect(rangeTicks(from("2025-06-02"), "from:2025-06-01").slice(0, 3).map((t) => t.label)).toEqual(["Jun-25", "Jul-25", "Aug-25"]);
+    // 4 months: fortnightly, like 6M.
+    expect(rangeTicks(from("2026-07-06"), "from:2026-07-06")[0].label).toBe("06-Jul");
+  });
+
   it("ticks quarterly on 4Y", () => {
     expect(rangeTicks(dates, "4y").slice(0, 3).map((t) => t.label)).toEqual(["Jan-23", "Apr-23", "Jul-23"]);
   });

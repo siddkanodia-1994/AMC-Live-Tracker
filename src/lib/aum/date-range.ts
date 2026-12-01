@@ -3,9 +3,16 @@
 // exact same cutoff date wherever it's selected, rather than two components
 // each rolling their own slightly-different definition.
 // 3M was dropped and 4Y added on 2026-11-30 (the user's call, every tab).
-export type RangeOption = "6m" | "1y" | "2y" | "3y" | "4y" | "all";
+export type PresetRange = "6m" | "1y" | "2y" | "3y" | "4y" | "all";
+/**
+ * A period from a chosen start date to the latest data (the "From date"
+ * button, added 2026-12-01): "from:2023-01-02". Series that start later
+ * (an AMC listed after that date) simply start at their own first day.
+ */
+export type FromRange = `from:${string}`;
+export type RangeOption = PresetRange | FromRange;
 
-export const RANGE_OPTIONS: { value: RangeOption; label: string; months: number | null }[] = [
+export const RANGE_OPTIONS: { value: PresetRange; label: string; months: number | null }[] = [
   { value: "6m", label: "6M", months: 6 },
   { value: "1y", label: "1Y", months: 12 },
   { value: "2y", label: "2Y", months: 24 },
@@ -13,6 +20,60 @@ export const RANGE_OPTIONS: { value: RangeOption; label: string; months: number 
   { value: "4y", label: "4Y", months: 48 },
   { value: "all", label: "All", months: null },
 ];
+
+const FROM_RE = /^from:(\d{4}-\d{2}-\d{2})$/;
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A real calendar date written YYYY-MM-DD (rejects 2023-02-30). */
+export function isIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+export function fromRange(date: string): FromRange {
+  return `from:${date}`;
+}
+
+/** The start date of a "From date" period, else null. */
+export function fromRangeDate(range: RangeOption): string | null {
+  const m = FROM_RE.exec(range);
+  return m && isIsoDate(m[1]) ? m[1] : null;
+}
+
+export function isFromRange(range: RangeOption): range is FromRange {
+  return fromRangeDate(range) !== null;
+}
+
+/** A preset (6M … All) or a "From date" period with a real date (saved settings, API bodies). */
+export function isRangeOption(value: unknown): value is RangeOption {
+  if (typeof value !== "string") return false;
+  return RANGE_OPTIONS.some((o) => o.value === value) || fromRangeDate(value as RangeOption) !== null;
+}
+
+/** "2 Jan 2023". */
+export function formatLongDate(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return `${d} ${MONTH_NAMES[m - 1]} ${y}`;
+}
+
+/** Years between two YYYY-MM-DD dates (days ÷ 365.25), as the All button counts them. */
+export function yearsBetween(from: string, to: string): number {
+  return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 / 365.25;
+}
+
+/** "3Y", "All", or "From 2 Jan 2023". */
+export function rangeLabel(range: RangeOption): string {
+  const from = fromRangeDate(range);
+  if (from) return `From ${formatLongDate(from)}`;
+  return RANGE_OPTIONS.find((o) => o.value === range)?.label ?? range;
+}
+
+/** A preset's length in months; null for All and for a "From date" period. */
+export function rangeMonths(range: RangeOption): number | null {
+  return RANGE_OPTIONS.find((o) => o.value === range)?.months ?? null;
+}
 
 // Pure year/month arithmetic, not JS Date month-rollover (`setUTCMonth`
 // silently overflows into the next month when the source day doesn't exist
@@ -37,9 +98,12 @@ export function subtractMonths(dateStr: string, months: number): string {
 // filterByCutoff -- otherwise each series would independently pick a
 // slightly different start date and produce subtly different stats for
 // what's supposed to be "the same 3-year window". Returns null for "all"
-// (no cutoff) or an empty series.
+// (no cutoff) or an empty series. A "From date" period's cutoff is its date
+// (a series that starts later keeps all of its own days).
 export function computeRangeCutoffDate(points: { date: string }[], range: RangeOption): string | null {
   if (points.length === 0) return null;
+  const from = fromRangeDate(range);
+  if (from) return from;
   const option = RANGE_OPTIONS.find((o) => o.value === range);
   if (!option || option.months === null) return null;
   return subtractMonths(points[points.length - 1].date, option.months);

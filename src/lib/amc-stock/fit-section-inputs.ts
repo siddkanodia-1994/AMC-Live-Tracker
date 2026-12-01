@@ -2,7 +2,7 @@
 // from the saved defaults, and the AUMs and price they apply them to --
 // apart from the components so the weekly report reproduces them exactly.
 
-import { RANGE_OPTIONS, subtractMonths, type RangeOption } from "../aum/date-range";
+import { formatLongDate, fromRangeDate, rangeLabel, rangeMonths, subtractMonths, yearsBetween, type RangeOption } from "../aum/date-range";
 import { trimToLastContinuousRun } from "../aum/series-math";
 import { DEFAULT_WHAT_IF_AUM_DAYS, whatIfStartingAum } from "./aum-what-if";
 import type { StockCorrelationDefaults } from "./correlation-defaults";
@@ -64,6 +64,8 @@ export interface FitHistoryWindow {
   from: string;
   to: string;
   years: number;
+  /** Why it starts there: the AMC's listing (share price starts after the AUM history) or the start of the data. */
+  startsAt?: "listing" | "data";
 }
 
 export function fitHistoryWindow(entry: AmcStockCorrelationEntry | undefined): FitHistoryWindow | null {
@@ -73,7 +75,31 @@ export function fitHistoryWindow(entry: AmcStockCorrelationEntry | undefined): F
   if (!aumFrom || !priceFrom || !to) return null;
   const from = aumFrom > priceFrom ? aumFrom : priceFrom;
   if (from > to) return null;
-  return { from, to, years: (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 / 365.25 };
+  return { from, to, years: yearsBetween(from, to), startsAt: priceFrom > aumFrom ? "listing" : "data" };
+}
+
+/**
+ * Where a "From date" period really starts for this window: the date, or the
+ * window's own start (listing / data start) when that is later.
+ */
+export function fromRangeStart(range: RangeOption, window: FitHistoryWindow | null | undefined): string | null {
+  const date = fromRangeDate(range);
+  if (!date) return null;
+  return window && window.from > date ? window.from : date;
+}
+
+/** The "From date" button's text: "From 2 Jan 2023 · 3.9Y" (the start this window really uses, and its years). */
+export function fromRangeLabel(range: RangeOption, window: FitHistoryWindow | null | undefined): string {
+  const start = fromRangeStart(range, window);
+  if (!start) return "From date";
+  return window && start <= window.to ? `From ${formatLongDate(start)} · ${yearsBetween(start, window.to).toFixed(1)}Y` : `From ${formatLongDate(start)}`;
+}
+
+/** A period's short name for sentences ("its 3Y mean"): a "From date" period as its years ("3.9Y"). */
+export function periodShortLabel(range: RangeOption, window: FitHistoryWindow | null | undefined): string {
+  const start = fromRangeStart(range, window);
+  if (start && window && start <= window.to) return `${yearsBetween(start, window.to).toFixed(1)}Y`;
+  return rangeLabel(range);
 }
 
 /** "All · 3.9Y" when the window is known, else "All". */
@@ -89,12 +115,19 @@ export function aumHistoryWindow(entry: AmcStockCorrelationEntry | undefined): F
   const from = entry?.aumHistory[0]?.date;
   const to = entry?.aumHistory.at(-1)?.date;
   if (!from || !to || from > to) return null;
-  return { from, to, years: (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000 / 365.25 };
+  return { from, to, years: yearsBetween(from, to), startsAt: "data" };
 }
 
 /** "Only 3.9Y of data: showing all of it" when the period reaches back past the data (e.g. 4Y today). */
 export function longerThanDataNote(range: RangeOption, window: FitHistoryWindow | null | undefined): string | null {
-  const months = RANGE_OPTIONS.find((o) => o.value === range)?.months;
+  const date = fromRangeDate(range);
+  if (date) {
+    if (!window || window.from <= date) return null;
+    return window.startsAt === "listing"
+      ? `Listed ${formatLongDate(window.from)}, after ${formatLongDate(date)}: starting at listing`
+      : `Data starts ${formatLongDate(window.from)}: starting there`;
+  }
+  const months = rangeMonths(range);
   if (!window || months == null) return null;
   return window.from > subtractMonths(window.to, months) ? `Only ${window.years.toFixed(1)}Y of data: showing all of it` : null;
 }
