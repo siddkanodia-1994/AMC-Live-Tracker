@@ -11,10 +11,11 @@
 //    "aumPct" (the default, as always): a price-on-AUM regression line over
 //    its own period and moving average at an N-day-avg AUM
 //    (whatIfStartingAum), and at that AUM −/+ x%; the SD setting doesn't
-//    touch it. "modelSd": the Regression sub tab's Share price ÷ Model bands
-//    (computeModelRatioLadder on that tab's period and moving average):
-//    today's model value × (mean + k × SD) -- that tab's Model Ratio
-//    Analysis to the rupee.
+//    touch it. "modelSd": Share price ÷ Model bands (computeModelRatioLadder,
+//    the Regression sub tab's Model Ratio Analysis maths) on the line fitted
+//    over `modelSd`'s period and moving average -- AMC Analytics passes the
+//    Target Price's shared Period and history AUM average (2026-12-01):
+//    today's model value × (mean + k × SD).
 //  - PE: Fortnightly's own computeValuationBlock -- FY28E PAT × target PE ÷
 //    shares, discounted two periods ÷ ((1 + FY27 rate)(1 + FY26 rate)). A
 //    typed PE is used as is; a blank one comes from the PE chart's band.
@@ -87,7 +88,7 @@ export interface TargetPriceInputs {
   extraLagDays: number;
   bestFitAumDays: number;
   bestFitAumPct: number;
-  /** Where Best fit's Bear / Bull come from (AUM −/+ % when omitted), and the Regression sub tab's period / MA for "modelSd". */
+  /** Where Best fit's Bear / Bull come from (AUM −/+ % when omitted), and the line's period / MA for "modelSd" (else bestFitRange / bestFitMaDays). */
   bestFitBasis?: BestFitBasis;
   modelSd?: { range: RangeOption; maDays: number };
   manual: TargetPriceManual;
@@ -120,7 +121,7 @@ export interface TargetPriceTable {
   /** What each fit was built from, for the method descriptions. */
   ratioFit: { sessions: number; mean: number; sd: number } | null;
   bestFitLine: { sessions: number; r2: number; slope: number } | null;
-  /** Best fit on Model SD: the Regression sub tab's line (period, MA) and its Share price ÷ Model bands. */
+  /** Best fit on Model SD: the line's period and MA, and its Share price ÷ Model bands. */
   bestFitModel: { modelValue: number; mean: number; sd: number; range: RangeOption; maDays: number } | null;
   /** The PE and Mcap / Sales multiples actually used, which came from the band, and the bands. */
   peMultiples: Scenario;
@@ -202,8 +203,8 @@ export function computeTargetPrices(input: TargetPriceInputs): TargetPriceTable 
 
   // Best fit. "aumPct": the table's own line, read at the chosen starting AUM
   // and at that AUM −/+ x% (unchanged, SD setting not applied). "modelSd":
-  // the Regression sub tab's line and Share price ÷ Model bands -- today's
-  // model value × (mean + k × SD), its Model Ratio Analysis.
+  // the line on modelSd's period / MA and its Share price ÷ Model bands --
+  // today's model value × (mean + k × SD), as a Model Ratio Analysis.
   const bestFitBasis = input.bestFitBasis ?? DEFAULT_BEST_FIT_BASIS;
   const bestFitAumCr = chosenAum(aumSeries, input.bestFitAumDays, input.bestFitCustomAumCr);
   const modelSd = bestFitBasis === "modelSd" ? (input.modelSd ?? { range: input.bestFitRange, maDays: input.bestFitMaDays }) : null;

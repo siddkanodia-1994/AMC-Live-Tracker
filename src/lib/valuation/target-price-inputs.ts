@@ -9,7 +9,6 @@ import type { PeOverride } from "./pe-overrides";
 import { withLiveValuationPoint } from "./provisional";
 import type { TargetPriceInputs, TargetPriceManual } from "./target-price";
 import {
-  DEFAULT_BEST_FIT_AUM_DAYS,
   DEFAULT_BEST_FIT_AUM_PCT,
   DEFAULT_BEST_FIT_BASIS,
   DEFAULT_VALUATION_RATIO_DAYS,
@@ -43,18 +42,28 @@ export interface ValuationSettings {
   sdLevelsByAmc: ValuationSdLevelsByAmc;
 }
 
-/** The settings the Valuation Model uses: unsaved picks over the saved defaults over the built-in ones. */
+/**
+ * The settings the Valuation Model uses: unsaved picks over the saved
+ * defaults over the built-in ones. Since 2026-12-01 Ratio and Best fit share
+ * one Period, history AUM average, today's AUM and Custom AUM: the Best fit
+ * fields always equal the Ratio's (they stay in the type, and in what Save
+ * writes, so the stored settings keep both).
+ */
 export function resolveValuationSettings(defaults: StockCorrelationDefaults | undefined, local: Partial<ValuationSettings> = {}): ValuationSettings {
+  const ratioRange = local.ratioRange ?? defaults?.valuationRatioRange ?? "3y";
+  const ratioHistoryDays = local.ratioHistoryDays ?? defaults?.valuationRatioHistoryDays ?? DEFAULT_VALUATION_RATIO_DAYS;
+  const ratioTodayDays = local.ratioTodayDays ?? defaults?.valuationRatioDays ?? DEFAULT_VALUATION_RATIO_DAYS;
+  const ratioCustomAum = { ...defaults?.valuationRatioCustomAum, ...local.ratioCustomAum };
   return {
-    ratioRange: local.ratioRange ?? defaults?.valuationRatioRange ?? "3y",
-    ratioHistoryDays: local.ratioHistoryDays ?? defaults?.valuationRatioHistoryDays ?? DEFAULT_VALUATION_RATIO_DAYS,
-    ratioTodayDays: local.ratioTodayDays ?? defaults?.valuationRatioDays ?? DEFAULT_VALUATION_RATIO_DAYS,
-    bestFitRange: local.bestFitRange ?? defaults?.bestFitRange ?? "3y",
-    bestFitMaDays: local.bestFitMaDays ?? defaults?.bestFitMaDays ?? DEFAULT_VALUATION_RATIO_DAYS,
-    bestFitAumDays: local.bestFitAumDays ?? defaults?.bestFitAumDays ?? DEFAULT_BEST_FIT_AUM_DAYS,
+    ratioRange,
+    ratioHistoryDays,
+    ratioTodayDays,
+    bestFitRange: ratioRange,
+    bestFitMaDays: ratioHistoryDays,
+    bestFitAumDays: ratioTodayDays,
     bestFitAumPct: local.bestFitAumPct ?? defaults?.bestFitAumPct ?? DEFAULT_BEST_FIT_AUM_PCT,
-    ratioCustomAum: { ...defaults?.valuationRatioCustomAum, ...local.ratioCustomAum },
-    bestFitCustomAum: { ...defaults?.bestFitCustomAum, ...local.bestFitCustomAum },
+    ratioCustomAum,
+    bestFitCustomAum: ratioCustomAum,
     weights: local.weights ?? defaults?.valuationWeights ?? DEFAULT_VALUATION_WEIGHTS,
     sdLevels: local.sdLevels ?? defaults?.valuationSdLevels ?? DEFAULT_VALUATION_SD_LEVELS,
     sdLevelsByAmc: local.sdLevelsByAmc ?? defaults?.valuationSdLevelsByAmc ?? {},
@@ -79,7 +88,6 @@ export function buildTargetPriceInputs({
   valuationPoints,
   cmpInr,
   bandRange,
-  modelSd,
   peOverride,
 }: {
   entry: AmcStockCorrelationEntry;
@@ -95,12 +103,6 @@ export function buildTargetPriceInputs({
    * Regression period, which the charts open on.
    */
   bandRange?: RangeOption;
-  /**
-   * The Regression sub tab's period and moving average (its toolbar, live
-   * in AMC Analytics), for Best fit on Model SD. Omitted (the weekly
-   * report), its saved view.
-   */
-  modelSd?: { range: RangeOption; maDays: number };
   /**
    * AMC Analytics' own PE multiples for this AMC (pe-overrides.ts). The PE
    * row uses these, else the PE band at the SD setting -- never the
@@ -124,7 +126,9 @@ export function buildTargetPriceInputs({
     bestFitAumDays: settings.bestFitAumDays,
     bestFitAumPct: settings.bestFitAumPct,
     bestFitBasis: settings.bestFitBasis,
-    modelSd: modelSd ?? { range: fitView.range, maDays: fitView.maDays },
+    // Best fit on Model SD fits its line on the shared Period and history AUM
+    // average (2026-12-01), no longer on the Regression sub tab's own ones.
+    modelSd: { range: settings.bestFitRange, maDays: settings.bestFitMaDays },
     manual: { ...manual, targetPeBear: peOverride?.bear ?? null, targetPeBase: peOverride?.base ?? null, targetPeBull: peOverride?.bull ?? null },
     mcapSalesSeries: points.flatMap((p) => (p.mcapToSales === null ? [] : [{ date: p.date, value: p.mcapToSales }])),
     peSeries: points.flatMap((p) => (p.pe === null ? [] : [{ date: p.date, value: p.pe }])),

@@ -403,7 +403,6 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                   amcOptions={amcOptions}
                   onSlugChange={setSlug}
                   fitRange={fitControls.range}
-                  fitMaDays={fitControls.maDays}
                 />
               )}
             </div>

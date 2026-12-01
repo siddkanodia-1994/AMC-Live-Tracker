@@ -111,9 +111,10 @@ export function sdLevelsText(levels: ValuationSdLevels): string {
 
 /**
  * Where Best fit's Bear / Bull come from: the line read at its AUM −/+ x%
- * (as it always was; the SD setting doesn't touch it), or the Regression
- * sub tab's Share price ÷ Model bands at the SD setting (its period, moving
- * average and today's model value). Older saved rows lack it (AUM −/+ %).
+ * (as it always was; the SD setting doesn't touch it), or Share price ÷
+ * Model bands at the SD setting × today's model value (the Regression sub
+ * tab's Model Ratio Analysis maths; since 2026-12-01 on the Target Price's
+ * shared Period and history AUM average). Older saved rows lack it (AUM −/+ %).
  */
 export type BestFitBasis = "aumPct" | "modelSd";
 export const DEFAULT_BEST_FIT_BASIS: BestFitBasis = "aumPct";

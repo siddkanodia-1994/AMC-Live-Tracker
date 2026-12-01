@@ -56,11 +56,26 @@ describe("resolveValuationSettings", () => {
     expect(s.ratioRange).toBe("1y");
     expect(s.ratioHistoryDays).toBe(10);
     expect(s.ratioTodayDays).toBe(45);
-    expect(s.bestFitMaDays).toBe(20);
     expect(s.ratioCustomAum).toEqual({ "hdfc-mutual-fund": 500000 });
-    expect(s.bestFitCustomAum).toEqual({ "uti-mutual-fund": 90000 });
     expect(s.weights).toEqual({ ratio: 30, bestFit: 15, pe: 50, mcapSales: 5 });
     expect(s.sdLevels).toEqual({ base: -0.5, spread: 1 });
+  });
+});
+
+describe("resolveValuationSettings · Ratio and Best fit share one set (2026-12-01)", () => {
+  it("Best fit's Period, AUM average, today's AUM and Custom AUM follow the Ratio's, whatever was stored", () => {
+    // Stored apart (SAVED: Best fit 2Y / 20D / 5D, none typed); picks for Best fit are ignored too.
+    const s = resolveValuationSettings(SAVED, { ratioTodayDays: 45, bestFitMaDays: 30, bestFitCustomAum: { "uti-mutual-fund": 90000 } });
+    expect(s.bestFitRange).toBe("1y");
+    expect(s.bestFitMaDays).toBe(10);
+    expect(s.bestFitAumDays).toBe(45);
+    expect(s.bestFitCustomAum).toEqual({ "hdfc-mutual-fund": 500000 });
+    // A pick of the shared Period moves both.
+    const p = resolveValuationSettings(SAVED, { ratioRange: "from:2023-12-01" });
+    expect([p.ratioRange, p.bestFitRange]).toEqual(["from:2023-12-01", "from:2023-12-01"]);
+    // AUM −/+ % and the basis stay Best fit's own.
+    expect(s.bestFitAumPct).toBe(15);
+    expect(s.bestFitBasis).toBe("modelSd");
   });
 });
 
@@ -81,12 +96,12 @@ describe("buildTargetPriceInputs", () => {
     });
     expect(buildTargetPriceInputs({ entry: ENTRY, defaults: SAVED, settings, manual, valuationPoints: [], cmpInr: 110, bandRange: "4y" }).bandRange).toBe("4y");
     expect(inputs.ratioCustomAumCr).toBe(500000);
-    expect(inputs.bestFitCustomAumCr).toBeNull();
+    expect(inputs.bestFitCustomAumCr).toBe(500000);
     expect(inputs.ratioRange).toBe("1y");
     expect(inputs.bestFitAumPct).toBe(15);
     expect(inputs.bestFitBasis).toBe("modelSd");
-    // Without the tab's live toolbar (the weekly report): the Regression tab's saved view.
-    expect(inputs.modelSd).toEqual({ range: "2y", maDays: 15 });
+    // Model SD's line: the shared Period and history AUM average, not the Regression tab's saved view (2y / 15).
+    expect(inputs.modelSd).toEqual({ range: "1y", maDays: 10 });
     // PE comes from AMC Analytics' own overrides (none here -> the band), never the Fortnightly PEs in `manual`.
     expect(inputs.manual).toEqual({ ...(manual as object), targetPeBear: null, targetPeBase: null, targetPeBull: null });
     expect(inputs.mcapSalesSeries).toEqual([{ date: "2026-11-26", value: 20 }]);
