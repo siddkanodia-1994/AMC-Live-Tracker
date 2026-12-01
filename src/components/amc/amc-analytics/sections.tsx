@@ -630,6 +630,7 @@ export function RatioSection({
             showReportedAum={false}
             initialView="ratio"
             hideRangeControls
+            startAtFirstPrice
           />
         </div>
       </div>

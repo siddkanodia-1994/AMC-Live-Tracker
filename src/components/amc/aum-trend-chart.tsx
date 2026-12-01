@@ -253,6 +253,7 @@ export function AumTrendChart({
   hideRangeControls = false,
   fromLabel,
   fromMaxDate,
+  startAtFirstPrice = false,
 }: {
   data: AumHistoryPoint[];
   mode?: "absolute" | "change";
@@ -300,6 +301,12 @@ export function AumTrendChart({
   // button, and fromMaxDate caps the date box at the latest data day.
   fromLabel?: string;
   fromMaxDate?: string;
+  // AUM vs share price views (AMC Analytics, Stock Correlation): the x axis
+  // starts on the first share-price day, so an AMC listed after the period
+  // starts (Canara Robeco, ICICI Pru, SBI) has no blank stretch before its
+  // listing. Each AMC's own detail page and the home chart leave it off and
+  // keep their full AUM history.
+  startAtFirstPrice?: boolean;
 }) {
   const [showStockPrice, setShowStockPrice] = useState(true);
   // Which body/caption this chart currently renders -- "ratio" swaps the
@@ -388,7 +395,11 @@ export function AumTrendChart({
     () => buildChartData(data, liveAumDisplayValues, stockPriceSeries, stockPriceDisplayValues),
     [data, liveAumDisplayValues, stockPriceSeries, stockPriceDisplayValues]
   );
-  const chartData = useMemo(() => filterByRange(fullChartData, range), [fullChartData, range]);
+  const firstPriceDate = startAtFirstPrice ? stockPriceSeries?.[0]?.date : undefined;
+  const chartData = useMemo(() => {
+    const ranged = filterByRange(fullChartData, range);
+    return firstPriceDate ? ranged.filter((p) => p.date >= firstPriceDate) : ranged;
+  }, [fullChartData, range, firstPriceDate]);
   const yDomain = useMemo(() => computeYAxisDomain(chartData, showReportedAum), [chartData, showReportedAum]);
   const yTicks = useMemo(() => computeNiceTicks(yDomain, 5), [yDomain]);
   const tickDecimals = useMemo(() => computeTickDecimals(yDomain), [yDomain]);

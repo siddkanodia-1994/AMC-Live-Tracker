@@ -1318,6 +1318,7 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
             showReportedAum={false}
             fromLabel={fromRangeLabel(range, fitHistoryWindow(chartEntry))}
             fromMaxDate={fitHistoryWindow(chartEntry)?.to}
+            startAtFirstPrice
           />
         )}
       </div>
