@@ -712,6 +712,7 @@ async function runComputation(forceRefresh: boolean): Promise<ComputedLiveAum> {
     computedAt: new Date().toISOString(),
     dhanStatus,
     dhanErrorDetail: ltpResult.apiError ?? null,
+    dhanFetchSkipped: !shouldFetchLive || ltpResult.leaseSkipped === true,
     distinctHoldingsCount: distinctIsinInfo.size,
     distinctDebtInstrumentCount,
     distinctLivePricedCount,

@@ -40,6 +40,19 @@ export function classifyLiveAumStep(
   };
 }
 
+/**
+ * How the cron writes today's isin_last_close_log. "replace" when this run
+ * really asked DHAN (it succeeded, partly failed, or failed outright): its
+ * last-close set is the true one for the snapshot it just wrote, so it
+ * supersedes an earlier same-day run's. "append" when it never asked
+ * (holiday, or another instance held the fetch lease): its empty or
+ * all-stale set says nothing about today's close and must not erase a
+ * real reading.
+ */
+export function lastCloseLogWrite(snapshot: { dhanFetchSkipped?: boolean }): "replace" | "append" {
+  return snapshot.dhanFetchSkipped === false ? "replace" : "append";
+}
+
 /** The weekly instrument sync runs on the 18:05 IST retry on Mondays (IST date). */
 export function isInstrumentSyncDay(istDate: string): boolean {
   return new Date(`${istDate}T12:00:00+05:30`).getUTCDay() === 1;

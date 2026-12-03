@@ -4,7 +4,7 @@ import { db } from "@/lib/db/client";
 import { appSettings, holdings } from "@/lib/db/schema";
 import { computeLiveAum, NoDataImportedError } from "@/lib/aum/compute-live-aum";
 import { upsertDailyDataQuality } from "@/lib/aum/daily-data-quality";
-import { clearRecoveredManualMutes, getAutoMuteThresholdDays, recordLastCloseLog } from "@/lib/aum/last-close-mute";
+import { clearRecoveredManualMutes, getAutoMuteThresholdDays, recordLastCloseLog, replaceLastCloseLogForDate } from "@/lib/aum/last-close-mute";
 import { reclaimDhanOutages } from "@/lib/aum/outage-reclaim";
 import { reclaimStaleInstrumentMappings } from "@/lib/aum/stale-mapping-reclaim";
 import { detectShareAdjustments } from "@/lib/aum/split-detection";
@@ -17,7 +17,7 @@ import { getAllMonthlyFlows, upsertMonthlyFlow } from "@/lib/aum/industry-flows"
 import { getIstDateString } from "@/lib/utils/date";
 import { flushOpsRun, hasCompletedRunSince, runOpsStep, startOpsRun } from "@/lib/ops/run-log";
 import { recordProbeRun } from "@/lib/ops/probe";
-import { classifyLiveAumStep, isInstrumentSyncDay } from "@/lib/ops/cron-steps";
+import { classifyLiveAumStep, isInstrumentSyncDay, lastCloseLogWrite } from "@/lib/ops/cron-steps";
 import { syncInstrumentMap } from "@/lib/dhan/instrument-master";
 
 // Bumped from 30 -> 180: the outage-reclaim step below can fetch DHAN
@@ -131,12 +131,27 @@ async function runDailySnapshot(mode: "primary" | "retry"): Promise<NextResponse
     // upsertDailyDataQuality below -- that step reads today's
     // isin_last_close_log row to compute today's coverage %, so it would
     // be blind to today's own outage signal if it ran first.
+    //
+    // Today's log tracks the latest close capture, like today's snapshot and
+    // prices do (see lastCloseLogWrite): a successful 18:05 retry clears the
+    // ISINs a failed 16:05 run logged. A run that never asked DHAN only adds,
+    // and leaves manual mutes alone: its last-close set is empty when another
+    // instance held the fetch lease, and clearRecoveredManualMutes([]) would
+    // drop every human-accepted mute.
     await runOpsStep(run, "lastCloseBookkeeping", async () => {
       const lastCloseIsins = snapshot.lastCloseStocks.map((s) => s.isin);
-      await recordLastCloseLog(getIstDateString(), lastCloseIsins);
-      await clearRecoveredManualMutes(lastCloseIsins);
-      return { lastCloseCount: lastCloseIsins.length };
-    }, (r) => ({ summary: `${r.lastCloseCount} ISINs on last close`, details: r }));
+      let removed = 0;
+      if (lastCloseLogWrite(snapshot) === "replace") {
+        ({ removed } = await replaceLastCloseLogForDate(getIstDateString(), lastCloseIsins));
+        await clearRecoveredManualMutes(lastCloseIsins);
+      } else {
+        await recordLastCloseLog(getIstDateString(), lastCloseIsins);
+      }
+      return { lastCloseCount: lastCloseIsins.length, clearedFromEarlierRun: removed };
+    }, (r) => ({
+      summary: `${r.lastCloseCount} ISINs on last close${r.clearedFromEarlierRun > 0 ? `; ${r.clearedFromEarlierRun} cleared from an earlier run today` : ""}`,
+      details: r,
+    }));
 
     // Best-effort, same isolation as above: today's DHAN price-coverage
     // stats for the Daily Data tab, computed right after the close capture

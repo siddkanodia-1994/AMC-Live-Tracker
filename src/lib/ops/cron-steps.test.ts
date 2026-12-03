@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyLiveAumStep, isInstrumentSyncDay } from "./cron-steps";
+import { classifyLiveAumStep, isInstrumentSyncDay, lastCloseLogWrite } from "./cron-steps";
 
 const stock = (companyName: string, autoMuted = false) => ({ isin: `IN-${companyName}`, companyName, autoMuted });
 
@@ -42,6 +42,20 @@ describe("classifyLiveAumStep", () => {
   it("a DHAN outage is still a fail; a clean day is ok", () => {
     expect(classifyLiveAumStep("unavailable", [], 49).status).toBe("fail");
     expect(classifyLiveAumStep("ok", [], 49)).toEqual({ status: "ok", summary: "49 AMCs snapshotted, DHAN ok, 0 on last close" });
+  });
+});
+
+describe("lastCloseLogWrite", () => {
+  it("1 Dec: a run that really asked DHAN replaces today's log, so the 18:05 retry clears the failed 16:05 set", () => {
+    expect(lastCloseLogWrite({ dhanFetchSkipped: false })).toBe("replace");
+  });
+
+  it("a run that never asked DHAN (holiday, lease held elsewhere) only appends", () => {
+    expect(lastCloseLogWrite({ dhanFetchSkipped: true })).toBe("append");
+  });
+
+  it("appends when the flag is missing, keeping the old behaviour", () => {
+    expect(lastCloseLogWrite({})).toBe("append");
   });
 });
 

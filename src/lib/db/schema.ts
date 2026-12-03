@@ -338,10 +338,12 @@ export const staleMappingUnresolvedLog = pgTable(
 );
 
 // One row per (ISIN, trading date) where that ISIN was classified
-// priceSource === "last_close" that day -- written once daily by the 4:05pm
-// IST close-capture cron (not on every 45s poll), so a transient intraday
-// blip doesn't count as a full missed day. Append-only historical record,
-// used to compute "N consecutive trading days without a live price" for the
+// priceSource === "last_close" that day -- written only by the daily
+// close-capture cron (4:05pm IST, plus its 6:05pm retry), not on every 45s
+// poll, so a transient intraday blip doesn't count as a full missed day.
+// Today's set tracks the latest close capture that actually asked DHAN (a
+// successful retry replaces a failed earlier run's set); past dates are
+// write-once history. Used to compute "N consecutive trading days without a live price" for the
 // Overview banner's auto-mute feature -- see getMutedIsins in
 // src/lib/aum/last-close-mute.ts.
 export const isinLastCloseLog = pgTable(
@@ -357,7 +359,7 @@ export const isinLastCloseLog = pgTable(
 
 // Active manual mutes -- one row per ISIN currently muted via the Overview
 // banner's "Accept" flow (a known, human-confirmed reason like a merger or
-// delisting), distinct from isinLastCloseLog's append-only history. Cleared
+// delisting), distinct from isinLastCloseLog's per-day history. Cleared
 // by the daily cron the moment that ISIN gets a real live price again,
 // mirroring the auto-mute timer's own "streak resets to 0 on recovery"
 // behavior.

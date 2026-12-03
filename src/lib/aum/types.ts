@@ -201,6 +201,13 @@ export interface LiveAumSnapshot {
   // Prefer this over dhanStatus's generic per-state banner text when present,
   // since it's the true cause rather than a guess.
   dhanErrorDetail: string | null;
+  // True when this computation never asked DHAN at all: not a trading day,
+  // off-hours and not forced, or another instance held the fetch lease
+  // (dhan-lease.ts). lastCloseStocks is then not a real reading of today's
+  // close, so the daily cron must not let it overwrite today's last-close
+  // log (see the cron's lastCloseBookkeeping step). Optional: only
+  // compute-live-aum.ts sets it.
+  dhanFetchSkipped?: boolean;
   // De-duplicated by ISIN across all 56 AMCs — NOT a sum of each AMC's
   // holdingsCount, which would count e.g. a stock held by 50 AMCs 50 times.
   // Always industry-wide (not affected by the Overview page's search filter).
