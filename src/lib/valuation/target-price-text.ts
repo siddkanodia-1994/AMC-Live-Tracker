@@ -66,7 +66,9 @@ export function methodTag(key: ValuationMethodKey, t: TargetPriceTable, s: Valua
       return `${rangeLabel(s.ratioRange)}${t.ratioFit ? ` · ${t.ratioFit.sessions} sessions` : ""}`;
     case "bestFit": {
       const r2 = t.bestFitLine ? `R² ${t.bestFitLine.r2.toFixed(2)} · ` : "";
-      return t.bestFitBasis === "modelSd" ? `${r2}Model SD` : `${r2}AUM −/+ ${s.bestFitAumPct}%`;
+      if (t.bestFitBasis === "modelSd") return `${r2}Model SD`;
+      const sd = t.bestFitSd?.sd;
+      return `${r2}SD ${sd != null ? `${(sd * 100).toFixed(2)}%` : "n/a"}${t.bestFitSd?.typed ? " typed" : ""}`;
     }
     case "pe":
       return multipleTag(t.peMultiples, t.peFromBand, "override");
@@ -97,11 +99,24 @@ export function methodDetails(key: ValuationMethodKey, t: TargetPriceTable, s: V
           ["Multiplied by", `Today's model value, ₹${formatLedgerInr(t.bestFitModel.modelValue)}`]
         );
       } else {
+        const bfs = t.bestFitSd;
+        const sdPct = bfs?.sd != null ? `${(bfs.sd * 100).toFixed(2)}%` : null;
         lines.push(
           ["Line", `Share price vs ${dayText(s.bestFitMaDays)} AUM, fitted on ${rangeLabel(s.bestFitRange)}`],
           fit ? ["Fit", fit] : null,
-          ["Read at", `Today's ${dayText(s.bestFitAumDays)} AUM, ₹${formatLedgerInr(t.bestFitAumCr)} Cr`],
-          ["Bear / Base / Bull", `That AUM −${s.bestFitAumPct}% / as is / +${s.bestFitAumPct}%`]
+          [
+            "Regression target",
+            `The line at today's ${dayText(s.bestFitAumDays)} AUM (₹${formatLedgerInr(t.bestFitAumCr)} Cr): ₹${bfs?.target != null ? formatLedgerInr(bfs.target) : "—"}`,
+          ],
+          [
+            "SD %",
+            sdPct === null
+              ? "Not enough history for an SD"
+              : bfs?.typed
+                ? `${sdPct}, typed (auto ${bfs.autoSd != null ? `${(bfs.autoSd * 100).toFixed(2)}%` : "n/a"})`
+                : `${sdPct}, 1 SD of Share price ÷ Best fit`,
+          ],
+          ["Bear / Base / Bull", `Target × (1 + SD level × SD %), at ${sdLevelsText(t.sdLevels)}`]
         );
       }
       break;

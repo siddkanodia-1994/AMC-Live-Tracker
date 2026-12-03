@@ -50,7 +50,6 @@ function inputs(overrides: Partial<TargetPriceInputs> = {}): TargetPriceInputs {
     bestFitMaDays: 45,
     extraLagDays: 0,
     bestFitAumDays: 45,
-    bestFitAumPct: 10,
     manual: HDFC_MANUAL,
     mcapSalesSeries: [
       { date: "2026-10-01", value: 26 },
@@ -107,18 +106,64 @@ describe("computeTargetPrices", () => {
     expect(t.bestFitLine).toEqual({ sessions: line.n, r2: line.r2, slope: line.slope });
   });
 
-  it("Best fit: the saved-MA line at the chosen starting AUM, and at that AUM −/+ x%", () => {
-    const inp = inputs({ bestFitAumDays: 5, bestFitAumPct: 10 });
+  it("Best fit model: the line at Today's AUM (the regression target) × (1 + SD level × SD %), SD % the SD of Share price ÷ Best fit", () => {
+    const inp = inputs({ bestFitAumDays: 5 });
     const t = computeTargetPrices(inp);
     const line = computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 45, extraLagDays: 0, range: "3y" })!;
+    const sd = computeModelRatioLadder(line)!.stdDev;
     const aum = whatIfStartingAum(inp.aumHistory.map((d) => d.liveAumCr), 5)!;
+    const target = line.slope * aum + line.intercept;
+    expect(t.bestFitBasis).toBe("bestFitModel");
     expect(t.bestFitAumCr).toBeCloseTo(aum, 6);
-    expect(t.methods.bestFit.base).toBeCloseTo(line.slope * aum + line.intercept, 6);
-    expect(t.methods.bestFit.bear).toBeCloseTo(line.slope * aum * 0.9 + line.intercept, 6);
-    expect(t.methods.bestFit.bull).toBeCloseTo(line.slope * aum * 1.1 + line.intercept, 6);
-    // At 45D the Base is the table's own Model fair value.
+    expect(t.bestFitSd).toEqual({ target: expect.any(Number), sd, autoSd: sd, typed: false });
+    expect(t.bestFitSd!.target).toBeCloseTo(target, 6);
+    // Mean ±1 SD (the built-in levels): Base is the target itself.
+    expect(t.methods.bestFit.base).toBeCloseTo(target, 6);
+    expect(t.methods.bestFit.bear).toBeCloseTo(target * (1 - sd), 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo(target * (1 + sd), 6);
+    // At 45D the target is the table's own Model fair value.
     const at45 = computeTargetPrices(inputs());
     expect(at45.methods.bestFit.base).toBeCloseTo(line.fairValueAtLatest, 6);
+  });
+
+  it("Best fit model follows the SD levels: HDFC's −1.5 / −0.5 / +0.5 SD price each level from the target", () => {
+    const inp = inputs({ sdLevels: { base: -0.5, spread: 1 } });
+    const t = computeTargetPrices(inp);
+    const line = computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 45, extraLagDays: 0, range: "3y" })!;
+    const sd = computeModelRatioLadder(line)!.stdDev;
+    const target = t.bestFitSd!.target!;
+    expect(t.methods.bestFit.bear).toBeCloseTo(target * (1 - 1.5 * sd), 6);
+    expect(t.methods.bestFit.base).toBeCloseTo(target * (1 - 0.5 * sd), 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo(target * (1 + 0.5 * sd), 6);
+    // Equal ₹ gaps, like the other methods.
+    expect(t.methods.bestFit.base! - t.methods.bestFit.bear!).toBeCloseTo(t.methods.bestFit.bull! - t.methods.bestFit.base!, 6);
+    expect(t.bestFitModel).toBeNull();
+  });
+
+  it("Best fit model: a typed SD % replaces the auto one; a bad one is ignored", () => {
+    const auto = computeTargetPrices(inputs());
+    const typed = computeTargetPrices(inputs({ bestFitSdPct: 5 }));
+    const target = auto.bestFitSd!.target!;
+    expect(typed.bestFitSd).toEqual({ target: auto.bestFitSd!.target, sd: 0.05, autoSd: auto.bestFitSd!.autoSd, typed: true });
+    expect(typed.methods.bestFit.bear).toBeCloseTo(target * 0.95, 6);
+    expect(typed.methods.bestFit.bull).toBeCloseTo(target * 1.05, 6);
+    for (const bad of [0, -3, 100, Number.NaN, null]) {
+      expect(computeTargetPrices(inputs({ bestFitSdPct: bad })).methods.bestFit).toEqual(auto.methods.bestFit);
+    }
+  });
+
+  it("Best fit model: a level that would take the price to 0 or below is blank and drops out of the Average", () => {
+    // 40% per SD at Bear −3.5 SD: 1 − 1.4 < 0.
+    const t = computeTargetPrices(inputs({ bestFitSdPct: 40, sdLevels: { base: -1.5, spread: 2 } }));
+    expect(t.methods.bestFit.bear).toBeNull();
+    expect(t.methods.bestFit.base).toBeCloseTo(t.bestFitSd!.target! * 0.4, 6);
+    expect(t.averageCount.bear).toBe(t.averageCount.base - 1);
+    // A target at or below 0 (a line read far below its range) blanks every level, never a negative price.
+    // Steeper prices (p' = 2p − 1500, still ~₹2,300 at today's AUM) give a line that crosses 0 well above AUM 1.
+    const steep = series().stockPriceSeries.map((p) => ({ ...p, priceInr: 2 * p.priceInr - 1500 }));
+    const negative = computeTargetPrices(inputs({ stockPriceSeries: steep, bestFitAumDays: -1, bestFitCustomAumCr: 1 }));
+    expect(negative.bestFitSd!.target!).toBeLessThan(0);
+    expect(negative.methods.bestFit).toEqual({ bear: null, base: null, bull: null });
   });
 
   it("Best fit on Model SD: the Regression tab's Share price ÷ Model levels -- its period / MA, today's model value × (mean ∓ 1 SD)", () => {
@@ -128,6 +173,10 @@ describe("computeTargetPrices", () => {
     const ladder = computeModelRatioLadder(line)!;
     expect(t.bestFitModel).toEqual({ modelValue: ladder.modelValue, mean: ladder.meanRatio, sd: ladder.stdDev, range: "3y", maDays: 45 });
     expect(t.bestFitBasis).toBe("modelSd");
+    // Model SD has no regression target or SD % of its own; the auto SD is still there for the SD % box.
+    expect(t.bestFitSd).toEqual({ target: null, sd: null, autoSd: ladder.stdDev, typed: false });
+    // A typed Best fit model SD % never moves Model SD.
+    expect(computeTargetPrices({ ...inp, bestFitSdPct: 5 }).methods.bestFit).toEqual(t.methods.bestFit);
     // Its own period / MA, not Best fit's: a 1Y · 20D Regression tab gives that tab's ladder.
     const reg = computeTargetPrices(inputs({ bestFitBasis: "modelSd", modelSd: { range: "1y", maDays: 20 } }));
     const regLadder = computeModelRatioLadder(computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 20, extraLagDays: 0, range: "1y" }))!;
@@ -204,12 +253,12 @@ describe("computeTargetPrices", () => {
     expect(t.ratioFit?.sessions).toBeLessThan(computeTargetPrices(inputs({ ratioRange: "all" })).ratioFit!.sessions);
   });
 
-  it("Best fit on AUM −/+ % (the default) ignores the SD setting", () => {
+  it("Best fit model (the default) moves with the SD setting, unlike the old AUM −/+ %", () => {
     const plain = computeTargetPrices(inputs());
     const shifted = computeTargetPrices(inputs({ sdLevels: { base: -1, spread: 2 } }));
-    expect(plain.bestFitBasis).toBe("aumPct");
-    expect(shifted.methods.bestFit).toEqual(plain.methods.bestFit);
-    expect(shifted.bestFitModel).toBeNull();
+    expect(plain.bestFitBasis).toBe("bestFitModel");
+    expect(shifted.methods.bestFit.base).toBeCloseTo(plain.bestFitSd!.target! * (1 - plain.bestFitSd!.sd!), 6);
+    expect(shifted.methods.bestFit.base).toBeLessThan(plain.methods.bestFit.base!);
   });
 
   it("Custom: Ratio and Best fit use their own typed AUM, unaffected by each other", () => {
@@ -220,7 +269,7 @@ describe("computeTargetPrices", () => {
     expect(t.methods.ratio.base).toBeCloseTo(r.ratioMean! * 500000, 6);
     expect(t.bestFitAumCr).toBe(450000);
     expect(t.methods.bestFit.base).toBeCloseTo(r.slope * 450000 + r.intercept, 6);
-    expect(t.methods.bestFit.bull).toBeCloseTo(r.slope * 450000 * 1.1 + r.intercept, 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo((r.slope * 450000 + r.intercept) * (1 + computeModelRatioLadder(r)!.stdDev), 6);
     // The other two methods don't move.
     expect(t.methods.pe).toEqual(base.methods.pe);
     expect(t.methods.mcapSales).toEqual(base.methods.mcapSales);

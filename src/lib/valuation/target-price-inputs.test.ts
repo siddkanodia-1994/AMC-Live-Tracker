@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { StockCorrelationDefaults } from "../amc-stock/correlation-defaults";
 import type { AmcStockCorrelationEntry } from "../amc-stock/correlation-summary";
 import { buildTargetPriceInputs, resolveValuationSettings } from "./target-price-inputs";
-import { DEFAULT_BEST_FIT_AUM_DAYS, DEFAULT_BEST_FIT_AUM_PCT, DEFAULT_VALUATION_RATIO_DAYS, DEFAULT_VALUATION_SD_LEVELS, DEFAULT_VALUATION_WEIGHTS, DEFAULT_BEST_FIT_BASIS } from "./valuation-settings";
+import { DEFAULT_BEST_FIT_AUM_DAYS, DEFAULT_VALUATION_RATIO_DAYS, DEFAULT_VALUATION_SD_LEVELS, DEFAULT_VALUATION_WEIGHTS, DEFAULT_BEST_FIT_BASIS } from "./valuation-settings";
 
 const SAVED = {
   valuationRatioRange: "1y",
@@ -19,6 +19,7 @@ const SAVED = {
   fitRange: "2y",
   fitMaDays: 15,
   valuationBestFitBasis: "modelSd",
+  valuationBestFitSdPctByAmc: { "hdfc-mutual-fund": 8.5 },
   extraLagDays: 0,
 } as unknown as StockCorrelationDefaults;
 
@@ -41,7 +42,7 @@ describe("resolveValuationSettings", () => {
       bestFitRange: "3y",
       bestFitMaDays: DEFAULT_VALUATION_RATIO_DAYS,
       bestFitAumDays: DEFAULT_BEST_FIT_AUM_DAYS,
-      bestFitAumPct: DEFAULT_BEST_FIT_AUM_PCT,
+      bestFitSdPctByAmc: {},
       ratioCustomAum: {},
       bestFitCustomAum: {},
       weights: DEFAULT_VALUATION_WEIGHTS,
@@ -73,9 +74,18 @@ describe("resolveValuationSettings · Ratio and Best fit share one set (2026-12-
     // A pick of the shared Period moves both.
     const p = resolveValuationSettings(SAVED, { ratioRange: "from:2023-12-01" });
     expect([p.ratioRange, p.bestFitRange]).toEqual(["from:2023-12-01", "from:2023-12-01"]);
-    // AUM −/+ % and the basis stay Best fit's own.
-    expect(s.bestFitAumPct).toBe(15);
+    // The typed SD % and the basis stay Best fit's own.
+    expect(s.bestFitSdPctByAmc).toEqual({ "hdfc-mutual-fund": 8.5 });
     expect(s.bestFitBasis).toBe("modelSd");
+  });
+});
+
+describe("resolveValuationSettings · Best fit model (2026-12-03)", () => {
+  it("is the built-in basis, and a pick of the SD % map replaces the saved one whole (so clearing one goes back to auto)", () => {
+    expect(DEFAULT_BEST_FIT_BASIS).toBe("bestFitModel");
+    expect(resolveValuationSettings(undefined).bestFitBasis).toBe("bestFitModel");
+    expect(resolveValuationSettings(SAVED, { bestFitSdPctByAmc: {} }).bestFitSdPctByAmc).toEqual({});
+    expect(resolveValuationSettings(SAVED, { bestFitSdPctByAmc: { "uti-mutual-fund": 12 } }).bestFitSdPctByAmc).toEqual({ "uti-mutual-fund": 12 });
   });
 });
 
@@ -98,7 +108,8 @@ describe("buildTargetPriceInputs", () => {
     expect(inputs.ratioCustomAumCr).toBe(500000);
     expect(inputs.bestFitCustomAumCr).toBe(500000);
     expect(inputs.ratioRange).toBe("1y");
-    expect(inputs.bestFitAumPct).toBe(15);
+    expect(inputs.bestFitSdPct).toBe(8.5);
+    expect(buildTargetPriceInputs({ entry: { ...ENTRY, slug: "uti-mutual-fund" } as never, defaults: SAVED, settings, manual, valuationPoints: [], cmpInr: 110 }).bestFitSdPct).toBeNull();
     expect(inputs.bestFitBasis).toBe("modelSd");
     // Model SD's line: the shared Period and history AUM average, not the Regression tab's saved view (2y / 15).
     expect(inputs.modelSd).toEqual({ range: "1y", maDays: 10 });

@@ -53,7 +53,7 @@ import {
 } from "@/lib/amc-stock/fit-section-inputs";
 import {
   CUSTOM_AUM_DAYS,
-  isBestFitAumPct,
+  isBestFitSdPct,
   isValuationAvgDays,
   MAX_VALUATION_AVG_DAYS,
   MIN_VALUATION_AVG_DAYS,
@@ -1465,7 +1465,6 @@ export function ValuationModelSection({
           ...defaults,
           valuationRatioDays: settings.ratioTodayDays,
           bestFitAumDays: settings.bestFitAumDays,
-          bestFitAumPct: settings.bestFitAumPct,
           valuationRatioRange: settings.ratioRange,
           valuationRatioHistoryDays: settings.ratioHistoryDays,
           bestFitRange: settings.bestFitRange,
@@ -1476,6 +1475,7 @@ export function ValuationModelSection({
           valuationSdLevels: settings.sdLevels,
           valuationSdLevelsByAmc: settings.sdLevelsByAmc,
           valuationBestFitBasis: settings.bestFitBasis,
+          valuationBestFitSdPctByAmc: settings.bestFitSdPctByAmc,
         }),
       });
       if (!res.ok) {
@@ -1751,7 +1751,7 @@ export function ValuationModelSection({
               </SetRow>
               <SetRow
                 label="Today's AUM"
-                note="The Ratio multiplies its mean ratio by this AUM; Best fit reads its line at it on AUM −/+ % (Model SD uses the line's own latest value). Custom asks for one AUM per AMC, used by both."
+                note="The Ratio multiplies its mean ratio by this AUM; Best fit model reads its line at it, the regression target (Model SD uses the line's own latest value). Custom asks for one AUM per AMC, used by both."
               >
                 <div className="vm-inline">
                   <DaysSelect value={settings.ratioTodayDays} options={RATIO_TODAY_AUM_OPTIONS} onChange={pickTodayDays} label="Today's AUM" />
@@ -1768,13 +1768,13 @@ export function ValuationModelSection({
 
               <p className="tp-grp">Best fit</p>
               <SetRow
-                label="Bear / Bull from"
-                note={`Both use the line fitted on the Period and History AUM avg above. Model SD: Share price ÷ Model at ${sdLevelsText(table.sdLevels)} × today's model value. AUM −/+ %: the line read at Today's AUM minus / plus the % below.`}
+                label="Bear / Base / Bull from"
+                note={`Both use the line fitted on the Period and History AUM avg above, at ${sdLevelsText(table.sdLevels)}. Best fit model: the line read at Today's AUM (the regression target) × (1 + SD level × the SD % below). Model SD: Share price ÷ Model at those levels × today's model value, centred on the ratio's own mean.`}
               >
-                <div className="vm-seg" role="group" aria-label="Best fit Bear / Bull from">
+                <div className="vm-seg" role="group" aria-label="Best fit Bear / Base / Bull from">
                   {(
                     [
-                      ["aumPct", "AUM −/+ %"],
+                      ["bestFitModel", "Best fit model"],
                       ["modelSd", "Model SD"],
                     ] as const
                   ).map(([v, l]) => (
@@ -1785,19 +1785,25 @@ export function ValuationModelSection({
                 </div>
               </SetRow>
               <SetRow
-                label="AUM −/+ (%)"
-                note="How far Bear and Bull move today's AUM, on AUM −/+ %. Not used on Model SD."
+                label="SD % (1 SD)"
+                note={`Best fit model's 1 SD move: the SD of Share price ÷ Best fit over the Period and History AUM avg above${
+                  table.bestFitSd?.autoSd != null ? ` (${(table.bestFitSd.autoSd * 100).toFixed(2)}% for ${amcShort})` : ""
+                }. Type a % to use your own for ${amcShort}; clear it to go back to the auto value. Save as default keeps it for everyone. Not used on Model SD.`}
                 dim={settings.bestFitBasis === "modelSd"}
               >
-                <input
-                  className="vm-in"
-                  inputMode="decimal"
-                  aria-label="Best fit AUM move (%)"
-                  value={settings.bestFitAumPct}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    if (e.target.value === "" || isBestFitAumPct(n)) setLocal((s) => ({ ...s, bestFitAumPct: e.target.value === "" ? 0 : n }));
-                  }}
+                <SdPctInput
+                  key={slug}
+                  typed={settings.bestFitSdPctByAmc[slug] ?? null}
+                  autoSd={table.bestFitSd?.autoSd ?? null}
+                  onChange={(v) =>
+                    setLocal((s) => {
+                      const next = { ...settings.bestFitSdPctByAmc };
+                      if (v === null) delete next[slug];
+                      else next[slug] = v;
+                      return { ...s, bestFitSdPctByAmc: next };
+                    })
+                  }
+                  label={`Best fit SD % for ${amcShort}`}
                 />
               </SetRow>
               <div className="tp-save">
@@ -1844,6 +1850,81 @@ function DaysSelect({
         </option>
       ))}
     </select>
+  );
+}
+
+// Best fit model's SD %: shows this AMC's typed % when there is one, else the
+// auto SD (Share price ÷ Best fit), marked as such. Typing commits on blur /
+// Enter, Escape drops the edit; an empty box (or the Auto button) goes back
+// to the auto value. Clicking in and out changes nothing (no rounding).
+function SdPctInput({
+  typed,
+  autoSd,
+  onChange,
+  label,
+}: {
+  typed: number | null;
+  autoSd: number | null;
+  onChange: (v: number | null) => void;
+  label: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  // Escape's blur runs onBlur from the same render, while `draft` still holds the text -- this skips that commit.
+  const cancelled = useRef(false);
+  const shown = typed !== null ? typed.toFixed(2) : autoSd !== null ? (autoSd * 100).toFixed(2) : "";
+  const commit = () => {
+    if (cancelled.current) {
+      cancelled.current = false;
+      setDraft(null);
+      return;
+    }
+    if (draft === null) return;
+    const text = draft.trim().replace(/%$/, "");
+    setDraft(null);
+    if (text === "") {
+      if (typed !== null) onChange(null);
+      return;
+    }
+    const n = Number(text);
+    if (!isBestFitSdPct(n)) {
+      toast.error(`${label}: type a % above 0 and under 100, e.g. 7.5`);
+      return;
+    }
+    // Re-typing the auto value as shown doesn't turn it into a typed one.
+    if (typed === null && autoSd !== null && n.toFixed(2) === (autoSd * 100).toFixed(2)) return;
+    if (n !== typed) onChange(n);
+  };
+  return (
+    <span className="vm-inline">
+      <input
+        className="vm-in"
+        inputMode="decimal"
+        aria-label={label}
+        value={draft ?? shown}
+        onFocus={(e) => {
+          // A typed value edits at full precision, so leaving the box unchanged never rounds it.
+          setDraft(typed !== null ? String(typed) : shown);
+          e.currentTarget.select();
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          if (e.key === "Escape") {
+            cancelled.current = true;
+            setDraft(null);
+            (e.target as HTMLInputElement).blur();
+          }
+        }}
+      />
+      {typed !== null ? (
+        <button type="button" className="rounded-md border px-2 py-0.5 text-xs" onClick={() => onChange(null)}>
+          Auto
+        </button>
+      ) : (
+        <small className="aa-note">auto</small>
+      )}
+    </span>
   );
 }
 

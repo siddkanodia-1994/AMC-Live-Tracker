@@ -26,7 +26,7 @@ export function isValuationAumDays(value: unknown): value is number {
   return typeof value === "number" && VALUATION_AUM_DAYS_OPTIONS.some((o) => o.value === value);
 }
 
-/** The Best fit AUM move, in % (0 ≤ x < 100). */
+/** The old Best fit AUM move, in % (0 ≤ x < 100). Still read and stored so older saves and clients keep working; nothing uses it since Best fit model (2026-12-03). */
 export function isBestFitAumPct(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value < 100;
 }
@@ -71,9 +71,9 @@ export function isValuationWeights(value: unknown): value is ValuationWeights {
 }
 
 /**
- * Where Bear / Base / Bull sit, in standard deviations, for every SD-based
- * Target Price method (Ratio, Best fit's Share price ÷ Model, and the PE /
- * Mcap-Sales bands where no multiple is typed): Base at `base` SD from the
+ * Where Bear / Base / Bull sit, in standard deviations, for every Target
+ * Price method (Ratio, Best fit on either basis, and the PE / Mcap-Sales
+ * bands where no multiple is typed): Base at `base` SD from the
  * mean, Bear and Bull `spread` SD either side. One setting for all methods
  * (the user's choice, 2026-11-30); Mean ±1 SD reproduces the old levels.
  */
@@ -110,17 +110,48 @@ export function sdLevelsText(levels: ValuationSdLevels): string {
 }
 
 /**
- * Where Best fit's Bear / Bull come from: the line read at its AUM −/+ x%
- * (as it always was; the SD setting doesn't touch it), or Share price ÷
- * Model bands at the SD setting × today's model value (the Regression sub
- * tab's Model Ratio Analysis maths; since 2026-12-01 on the Target Price's
- * shared Period and history AUM average). Older saved rows lack it (AUM −/+ %).
+ * Where Best fit's Bear / Base / Bull come from, both at the SD setting
+ * (2026-12-03). "bestFitModel": the line read at Today's AUM (the regression
+ * target) × (1 + SD level × SD %), SD % being the 1 SD of Share price ÷ Best
+ * fit over the fit window (or a typed % per AMC). "modelSd": Share price ÷
+ * Model bands × today's model value (the Regression sub tab's Model Ratio
+ * Analysis maths, centred on the ratio's own mean). Both fit on the Target
+ * Price's shared Period and history AUM average.
+ *
+ * "aumPct" is the old name of "bestFitModel" (it read the line at AUM −/+ x%
+ * and ignored the SD setting); a saved or posted "aumPct" is read as
+ * "bestFitModel" so nothing that still sends it breaks.
  */
-export type BestFitBasis = "aumPct" | "modelSd";
-export const DEFAULT_BEST_FIT_BASIS: BestFitBasis = "aumPct";
+export type BestFitBasis = "bestFitModel" | "modelSd";
+export const DEFAULT_BEST_FIT_BASIS: BestFitBasis = "bestFitModel";
+const LEGACY_BEST_FIT_BASIS = "aumPct";
 
 export function isBestFitBasis(value: unknown): value is BestFitBasis {
-  return value === "aumPct" || value === "modelSd";
+  return value === "bestFitModel" || value === "modelSd";
+}
+
+/** A saved or posted basis, with the legacy "aumPct" read as "bestFitModel"; null when it's neither. */
+export function parseBestFitBasis(value: unknown): BestFitBasis | null {
+  if (value === LEGACY_BEST_FIT_BASIS) return "bestFitModel";
+  return isBestFitBasis(value) ? value : null;
+}
+
+/** A typed Best fit SD %, the 1 SD move in % (0 < x < 100). */
+export function isBestFitSdPct(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value < 100;
+}
+
+/** The typed Best fit SD % per AMC (slug → %); AMCs without one use the auto SD. Unknown slugs and bad values are dropped. */
+export type BestFitSdPctByAmc = Record<string, number>;
+
+export function sanitizeBestFitSdPctByAmc(value: unknown, slugs: ReadonlySet<string>): BestFitSdPctByAmc | null {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const out: BestFitSdPctByAmc = {};
+  for (const [slug, pct] of Object.entries(value as Record<string, unknown>)) {
+    if (slugs.has(slug) && isBestFitSdPct(pct)) out[slug] = pct;
+  }
+  return out;
 }
 
 /**

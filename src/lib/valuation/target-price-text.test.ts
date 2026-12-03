@@ -16,6 +16,7 @@ const TABLE = {
   ratioFit: { sessions: 744, mean: 0, sd: 0 },
   bestFitLine: { sessions: 744, r2: 0.7512, slope: 1 },
   bestFitModel: { modelValue: 2867, mean: 1, sd: 0.075, range: "from:2023-12-01", maDays: 10 },
+  bestFitSd: { target: null, sd: null, autoSd: 0.0749, typed: false },
   peMultiples: { bear: 35.04, base: 38.71, bull: 42.39 },
   peFromBand: ALL_BAND,
   mcapSalesMultiples: { bear: 24.5, base: 27.6, bull: 30.6 },
@@ -24,6 +25,13 @@ const TABLE = {
   averageShares: { ratio: 0.3, bestFit: 0.15, pe: 0.5, mcapSales: 0.05 },
 } as unknown as TargetPriceTable;
 
+// The same table on Best fit model (2026-12-03): regression target ₹2,869, auto SD 7.49%.
+const BEST_FIT_MODEL = {
+  bestFitBasis: "bestFitModel",
+  bestFitModel: null,
+  bestFitSd: { target: 2869, sd: 0.0749, autoSd: 0.0749, typed: false },
+} as Partial<TargetPriceTable>;
+
 const SETTINGS = {
   ratioRange: "from:2023-12-01",
   ratioHistoryDays: 10,
@@ -31,7 +39,6 @@ const SETTINGS = {
   bestFitRange: "from:2023-12-01",
   bestFitMaDays: 10,
   bestFitAumDays: 0,
-  bestFitAumPct: 10,
   bestFitBasis: "modelSd",
   weights: { ratio: 30, bestFit: 15, pe: 50, mcapSales: 5 },
 } as unknown as ValuationSettings;
@@ -42,7 +49,10 @@ describe("methodTag: the key figure beside each method", () => {
   it("reads the period, fit and multiples", () => {
     expect(methodTag("ratio", TABLE, SETTINGS)).toBe("From 1 Dec 2023 · 744 sessions");
     expect(methodTag("bestFit", TABLE, SETTINGS)).toBe("R² 0.75 · Model SD");
-    expect(methodTag("bestFit", { ...TABLE, bestFitBasis: "aumPct" }, SETTINGS)).toBe("R² 0.75 · AUM −/+ 10%");
+    expect(methodTag("bestFit", { ...TABLE, ...BEST_FIT_MODEL }, SETTINGS)).toBe("R² 0.75 · SD 7.49%");
+    expect(methodTag("bestFit", { ...TABLE, bestFitBasis: "bestFitModel", bestFitSd: { target: 2869, sd: 0.05, autoSd: 0.0749, typed: true } }, SETTINGS)).toBe(
+      "R² 0.75 · SD 5.00% typed"
+    );
     expect(methodTag("pe", TABLE, SETTINGS)).toBe("35.0 / 38.7 / 42.4x");
     expect(methodTag("mcapSales", TABLE, SETTINGS)).toBe("24.5 / 27.6 / 30.6x");
   });
@@ -71,18 +81,21 @@ describe("methodDetails: the ⓘ lines (the old one-line notes, split)", () => {
     expect(methodDetails("ratio", TABLE, { ...SETTINGS, ratioTodayDays: CUSTOM_AUM_DAYS }, 2029, BAND)[3]).toEqual(["Multiplied by", "Today's custom AUM, ₹4,76,593 Cr"]);
   });
 
-  it("Best fit on Model SD and on AUM −/+ %", () => {
+  it("Best fit on Model SD and on Best fit model", () => {
     expect(methodDetails("bestFit", TABLE, SETTINGS, 2029, BAND)).toEqual([
       ["Line", "Share price vs 10D-avg AUM, fitted on From 1 Dec 2023"],
       ["Fit", "R² 0.75 · 744 sessions"],
       ["Bear / Base / Bull", "Share price ÷ Model at −1.5 SD / −0.5 SD / +0.5 SD (Model SD)"],
       ["Multiplied by", "Today's model value, ₹2,867"],
     ]);
-    expect(methodDetails("bestFit", { ...TABLE, bestFitBasis: "aumPct", bestFitModel: null, bestFitLine: null }, SETTINGS, 2029, BAND)).toEqual([
+    expect(methodDetails("bestFit", { ...TABLE, ...BEST_FIT_MODEL, bestFitLine: null }, SETTINGS, 2029, BAND)).toEqual([
       ["Line", "Share price vs 10D-avg AUM, fitted on From 1 Dec 2023"],
-      ["Read at", "Today's live AUM, ₹4,76,593 Cr"],
-      ["Bear / Base / Bull", "That AUM −10% / as is / +10%"],
+      ["Regression target", "The line at today's live AUM (₹4,76,593 Cr): ₹2,869"],
+      ["SD %", "7.49%, 1 SD of Share price ÷ Best fit"],
+      ["Bear / Base / Bull", "Target × (1 + SD level × SD %), at −1.5 SD / −0.5 SD / +0.5 SD"],
     ]);
+    const typed = { ...TABLE, ...BEST_FIT_MODEL, bestFitSd: { target: 2869, sd: 0.05, autoSd: 0.0749, typed: true } } as TargetPriceTable;
+    expect(methodDetails("bestFit", typed, SETTINGS, 2029, BAND)[3]).toEqual(["SD %", "5.00%, typed (auto 7.49%)"]);
   });
 
   it("PE and Mcap / Sales: the band, an override, or a mix", () => {

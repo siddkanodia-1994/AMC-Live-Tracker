@@ -12,12 +12,13 @@ import { EXTRA_LAG_OPTIONS } from "@/lib/amc-stock/regression-engine";
 import { resolveFitSettings } from "@/lib/amc-stock/fit-settings";
 import {
   isBestFitAumPct,
-  isBestFitBasis,
   isValuationAumDays,
   isValuationAvgDays,
   isValuationSdLevels,
   isValuationWeights,
   MAX_VALUATION_AVG_DAYS,
+  parseBestFitBasis,
+  sanitizeBestFitSdPctByAmc,
   sanitizeSdLevelsByAmc,
   MIN_VALUATION_AVG_DAYS,
   VALUATION_AUM_DAYS_OPTIONS,
@@ -152,9 +153,20 @@ export async function POST(request: Request) {
     }
     valuationSdLevelsByAmc = map;
   }
-  const valuationBestFitBasis = body?.valuationBestFitBasis ?? stored.valuationBestFitBasis;
-  if (!isBestFitBasis(valuationBestFitBasis)) {
-    return NextResponse.json({ error: 'valuationBestFitBasis must be "aumPct" or "modelSd"' }, { status: 400 });
+  // "aumPct" (Best fit model's old name, still sent by a tab opened before
+  // 2026-12-03) is accepted and stored as "bestFitModel".
+  const valuationBestFitBasis = parseBestFitBasis(body?.valuationBestFitBasis ?? stored.valuationBestFitBasis);
+  if (valuationBestFitBasis === null) {
+    return NextResponse.json({ error: 'valuationBestFitBasis must be "bestFitModel" or "modelSd"' }, { status: 400 });
+  }
+  // Best fit model's typed SD % per AMC; kept as stored when omitted, rejected (not trimmed) when any entry is bad.
+  let valuationBestFitSdPctByAmc = stored.valuationBestFitSdPctByAmc;
+  if (body?.valuationBestFitSdPctByAmc !== undefined) {
+    const map = sanitizeBestFitSdPctByAmc(body.valuationBestFitSdPctByAmc, LISTED_AMC_SLUGS);
+    if (map === null || Object.keys(map).length !== Object.keys(body.valuationBestFitSdPctByAmc ?? {}).length) {
+      return NextResponse.json({ error: "valuationBestFitSdPctByAmc must map listed AMC slugs to an SD % above 0 and under 100" }, { status: 400 });
+    }
+    valuationBestFitSdPctByAmc = map;
   }
   if (!isValuationSdLevels(valuationSdLevels)) {
     return NextResponse.json({ error: "valuationSdLevels must be { base: 1, 0.5, 0, -0.5, -1 or -1.5; spread: 0.5, 1, 1.5 or 2 }" }, { status: 400 });
@@ -185,6 +197,7 @@ export async function POST(request: Request) {
     valuationSdLevels,
     valuationSdLevelsByAmc,
     valuationBestFitBasis,
+    valuationBestFitSdPctByAmc,
     ...fit.value,
   };
   await setStockCorrelationDefaults(defaults);

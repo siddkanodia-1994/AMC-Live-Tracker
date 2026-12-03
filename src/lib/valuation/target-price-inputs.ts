@@ -9,12 +9,12 @@ import type { PeOverride } from "./pe-overrides";
 import { withLiveValuationPoint } from "./provisional";
 import type { TargetPriceInputs, TargetPriceManual } from "./target-price";
 import {
-  DEFAULT_BEST_FIT_AUM_PCT,
   DEFAULT_BEST_FIT_BASIS,
   DEFAULT_VALUATION_RATIO_DAYS,
   DEFAULT_VALUATION_SD_LEVELS,
   DEFAULT_VALUATION_WEIGHTS,
   type BestFitBasis,
+  type BestFitSdPctByAmc,
   sdLevelsForAmc,
   type ValuationSdLevels,
   type ValuationSdLevelsByAmc,
@@ -28,9 +28,10 @@ export interface ValuationSettings {
   bestFitRange: RangeOption;
   bestFitMaDays: number;
   bestFitAumDays: number;
-  bestFitAumPct: number;
-  /** Where Best fit's Bear / Bull come from: AUM −/+ % (as always) or the Regression tab's Model SD bands. */
+  /** Where Best fit's Bear / Base / Bull come from: Best fit model (line × SD %) or the Regression tab's Model SD bands. */
   bestFitBasis: BestFitBasis;
+  /** Best fit model: each AMC's typed SD % (slug → %); the rest use the auto SD. The whole map, like sdLevelsByAmc. */
+  bestFitSdPctByAmc: BestFitSdPctByAmc;
   /** Each AMC's typed AUM (₹ Cr) for the Custom choice. */
   ratioCustomAum: Record<string, number>;
   bestFitCustomAum: Record<string, number>;
@@ -61,7 +62,7 @@ export function resolveValuationSettings(defaults: StockCorrelationDefaults | un
     bestFitRange: ratioRange,
     bestFitMaDays: ratioHistoryDays,
     bestFitAumDays: ratioTodayDays,
-    bestFitAumPct: local.bestFitAumPct ?? defaults?.bestFitAumPct ?? DEFAULT_BEST_FIT_AUM_PCT,
+    bestFitSdPctByAmc: local.bestFitSdPctByAmc ?? defaults?.valuationBestFitSdPctByAmc ?? {},
     ratioCustomAum,
     bestFitCustomAum: ratioCustomAum,
     weights: local.weights ?? defaults?.valuationWeights ?? DEFAULT_VALUATION_WEIGHTS,
@@ -124,7 +125,7 @@ export function buildTargetPriceInputs({
     bestFitMaDays: settings.bestFitMaDays,
     extraLagDays: defaults.extraLagDays,
     bestFitAumDays: settings.bestFitAumDays,
-    bestFitAumPct: settings.bestFitAumPct,
+    bestFitSdPct: settings.bestFitSdPctByAmc[entry.slug] ?? null,
     bestFitBasis: settings.bestFitBasis,
     // Best fit on Model SD fits its line on the shared Period and history AUM
     // average (2026-12-01), no longer on the Regression sub tab's own ones.

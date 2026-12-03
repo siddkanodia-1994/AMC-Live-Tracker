@@ -15,13 +15,15 @@ import {
   DEFAULT_VALUATION_SD_LEVELS,
   DEFAULT_VALUATION_WEIGHTS,
   isBestFitAumPct,
-  isBestFitBasis,
   isValuationAumDays,
   isValuationAvgDays,
   isValuationSdLevels,
   isValuationWeights,
+  parseBestFitBasis,
+  sanitizeBestFitSdPctByAmc,
   sanitizeSdLevelsByAmc,
   type BestFitBasis,
+  type BestFitSdPctByAmc,
   type ValuationSdLevels,
   type ValuationSdLevelsByAmc,
   type ValuationWeights,
@@ -55,8 +57,10 @@ export interface StockCorrelationDefaults {
   whatIfAumDays: number;
   // AMC Analytics' Valuation Model (see src/lib/valuation/target-price.ts):
   // the Ratio method's "Today's AUM" (multiplied into the mean ratio), the
-  // Best fit line's starting AUM, and its −/+ % move. Older saved rows lack
-  // them (45/45/10). valuationRatioDays once drove the ratio history too.
+  // Best fit line's starting AUM, and its old −/+ % move (unused since Best
+  // fit model, 2026-12-03, but still read and stored so older clients keep
+  // working). Older saved rows lack them (45/45/10). valuationRatioDays once
+  // drove the ratio history too.
   valuationRatioDays: number;
   bestFitAumDays: number;
   bestFitAumPct: number;
@@ -82,9 +86,13 @@ export interface StockCorrelationDefaults {
   // AMCs whose SD levels differ from that default (slug → levels); the
   // rest follow it. Older saved rows have none ({}).
   valuationSdLevelsByAmc: ValuationSdLevelsByAmc;
-  // Where Best fit's Bear / Bull come from (AUM −/+ % or the Regression
-  // tab's Model SD bands). Older saved rows lack it (AUM −/+ %).
+  // Where Best fit's Bear / Base / Bull come from (Best fit model or the
+  // Regression tab's Model SD bands). Older saved rows lack it (Best fit
+  // model); a stored "aumPct", its old name, is read as Best fit model.
   valuationBestFitBasis: BestFitBasis;
+  // Best fit model: the AMCs with a typed SD % (slug → %); the rest use the
+  // auto SD of Share price ÷ Best fit. Older saved rows have none ({}).
+  valuationBestFitSdPctByAmc: BestFitSdPctByAmc;
   // AMC Analytics' Ratio and Regression sub-tabs: their own saved Range,
   // Moving avg, AUM-only avg and Levels, so a save there never moves the
   // Stock Correlation tab, Fortnightly Update or the Predictors (which keep
@@ -119,6 +127,7 @@ const FALLBACK_DEFAULTS: StockCorrelationDefaults = {
   valuationSdLevels: DEFAULT_VALUATION_SD_LEVELS,
   valuationSdLevelsByAmc: {},
   valuationBestFitBasis: DEFAULT_BEST_FIT_BASIS,
+  valuationBestFitSdPctByAmc: {},
   fitRange: "3y",
   fitMaDays: 1,
   fitAumOnlyAveraging: false,
@@ -194,7 +203,8 @@ export async function getStockCorrelationDefaults(): Promise<StockCorrelationDef
       valuationWeights: isValuationWeights(parsed.valuationWeights) ? parsed.valuationWeights : FALLBACK_DEFAULTS.valuationWeights,
       valuationSdLevels: isValuationSdLevels(parsed.valuationSdLevels) ? parsed.valuationSdLevels : FALLBACK_DEFAULTS.valuationSdLevels,
       valuationSdLevelsByAmc: sanitizeSdLevelsByAmc(parsed.valuationSdLevelsByAmc, LISTED_AMC_SLUGS) ?? {},
-      valuationBestFitBasis: isBestFitBasis(parsed.valuationBestFitBasis) ? parsed.valuationBestFitBasis : FALLBACK_DEFAULTS.valuationBestFitBasis,
+      valuationBestFitBasis: parseBestFitBasis(parsed.valuationBestFitBasis) ?? FALLBACK_DEFAULTS.valuationBestFitBasis,
+      valuationBestFitSdPctByAmc: sanitizeBestFitSdPctByAmc(parsed.valuationBestFitSdPctByAmc, LISTED_AMC_SLUGS) ?? {},
       fitRange: isRangeOption(parsed.fitRange) ? parsed.fitRange : range,
       fitMaDays: isFitMaDays(parsed.fitMaDays) ? parsed.fitMaDays : Math.max(1, Math.min(250, Math.round(maDays))),
       fitAumOnlyAveraging: typeof parsed.fitAumOnlyAveraging === "boolean" ? parsed.fitAumOnlyAveraging : aumOnlyAveraging,
