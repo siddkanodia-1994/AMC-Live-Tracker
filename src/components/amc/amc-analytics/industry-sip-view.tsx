@@ -3,17 +3,36 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { allRangeLabel, fromRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
+import { computeRegressionResult, type ExtraLagDays } from "@/lib/amc-stock/regression-engine";
+import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { fromRangeDate, RANGE_OPTIONS, rangeMonths, type RangeOption } from "@/lib/aum/date-range";
 import { RangeFromButton } from "@/components/amc/range-from-button";
 import type { MonthlyFlowPoint } from "@/lib/aum/industry-flows";
 import { buildIndustrySipLedger, buildIndustrySipSeries, meanSdPopulation, monthKey, monthLabel, monthShortLabel, type IndustrySipRow } from "@/lib/aum/industry-sip";
+import {
+  bestLeadLag,
+  leadLagText,
+  completeMonthlyAverages,
+  MIN_CORRELATION_MONTHS,
+  peDailySeries,
+  regressionRatioSeries,
+  SIP_OVERLAY_KEYS,
+  sipCorrelation,
+  type DatedValue,
+  type SipOverlayKey,
+} from "@/lib/aum/industry-sip-overlay";
 import { formatLedgerInr, formatLedgerPct } from "@/lib/aum/period-ledger";
+import { ratioDailySeries } from "@/lib/valuation/ratio-ladder";
+import { toIstDateString } from "@/lib/utils/market-hours";
+import { withLiveValuationPoint } from "@/lib/valuation/provisional";
+import { useAmcValuation } from "@/hooks/use-amc-valuation";
 import { Pct } from "./sections";
 
 // The Industry SIP section (below SIP & Score): AMFI's monthly industry SIP
 // as a trend graph — the Summary tab's SIP Contributions Trend in the
-// ledger look — above a period ledger of sums. Industry-wide, so the AMC
-// tabs hide while it's open.
+// ledger look — above a period ledger of sums. The SIP itself is
+// industry-wide; the AMC tabs stay (2026-12-03) because the Compare toggles
+// stack the selected AMC's Ratio, Regression ratio and PE under the chart.
 
 // The trend chart uses the dashboard's period list and follows Ratio /
 // Regression's period (a pick here holds until that period changes). Its All,
@@ -79,21 +98,239 @@ function Segment<T extends string | number | null>({
   );
 }
 
+/** The selected AMC and the Ratio / Regression toolbar settings its lines are built with. */
+export interface SipCompareAmc {
+  slug: string;
+  /** The tab label, e.g. "HDFC". */
+  name: string;
+  entry: AmcStockCorrelationEntry;
+  maDays: number;
+  aumOnlyAveraging: boolean;
+  extraLagDays: number;
+}
+
+const OVERLAY_LABEL: Record<SipOverlayKey, string> = { ratio: "Ratio", regression: "Regression ratio", pe: "PE ratio" };
+const OVERLAY_COLOR: Record<SipOverlayKey, string> = { ratio: "#d97706", regression: "#7c3aed", pe: "#059669" };
+const OVERLAY_VALUE: Record<SipOverlayKey, (v: number) => string> = {
+  ratio: (v) => v.toFixed(5),
+  regression: (v) => v.toFixed(3),
+  pe: (v) => `${v.toFixed(1)}x`,
+};
+const OVERLAY_TICK: Record<SipOverlayKey, (v: number) => string> = {
+  ratio: (v) => v.toFixed(4),
+  regression: (v) => v.toFixed(2),
+  pe: (v) => `${v.toFixed(0)}x`,
+};
+const signed = (r: number) => `${r >= 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}`;
+// The SIP chart and the AMC charts share one cursor in Monthly view (same months, same order).
+const SYNC_ID = "industry-sip-compare";
+
+function dayLabel(date: string): string {
+  return monthShortLabel(date.slice(0, 7));
+}
+
+// The hover box on the SIP YoY chart and each AMC chart: the point's value
+// and how many SDs it sits from the mean, then every band level in the
+// chart's own units (2026-12-03, the user's pick).
+function LevelsTooltip({
+  active,
+  payload,
+  label,
+  title,
+  valueName,
+  when,
+  fmt,
+  stats,
+}: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ value?: unknown }>;
+  label?: unknown;
+  title: string;
+  valueName: string;
+  when: (label: string) => string;
+  fmt: (v: number) => string;
+  stats: { mean: number; sd: number } | null;
+}) {
+  if (!active || !payload?.length) return null;
+  const v = payload[0].value;
+  const value = typeof v === "number" && Number.isFinite(v) ? v : null;
+  const z = value !== null && stats && stats.sd > 0 ? (value - stats.mean) / stats.sd : null;
+  return (
+    <div className="is-tip">
+      <div className="is-tip-h">
+        {title} · {when(String(label))}
+      </div>
+      <div className="is-tip-row is-tip-val">
+        <span>{valueName}</span>
+        <b>{value === null ? "—" : fmt(value)}</b>
+        <span>{z === null ? "" : `(${z >= 0 ? "+" : "−"}${Math.abs(z).toFixed(2)}σ)`}</span>
+      </div>
+      {stats &&
+        BANDS.map((b) => (
+          <div key={b.key} className="is-tip-row" style={{ color: b.color }}>
+            <span>{b.label.replace("-", "−")}</span>
+            <b>{fmt(stats.mean + b.k * stats.sd)}</b>
+            <span />
+          </div>
+        ))}
+    </div>
+  );
+}
+
+// One AMC line under the SIP chart, in its own units and its own Mean / ±1 SD
+// bands, on the same months (Monthly) or every session (Daily). Its heading
+// gives how it moves with SIP YoY %: the correlation of month averages, and
+// the best one with the AMC line moved up to ±3 months.
+function OverlayChart({
+  k,
+  amc,
+  rows,
+  failed,
+  months,
+  daily,
+  sipYoy,
+  runningMonth,
+}: {
+  k: SipOverlayKey;
+  amc: SipCompareAmc;
+  rows: DatedValue[] | null;
+  /** The line's data couldn't be loaded (PE). */
+  failed: boolean;
+  months: readonly string[];
+  daily: boolean;
+  sipYoy: ReadonlyMap<string, number>;
+  /** Today's month, still running: left out of the month averages. */
+  runningMonth: string | null;
+}) {
+  const monthly = useMemo(() => (rows ? completeMonthlyAverages(rows, runningMonth) : null), [rows, runningMonth]);
+  const sipMonths = useMemo(() => months.filter((m) => sipYoy.has(m)), [months, sipYoy]);
+  const corr = monthly ? sipCorrelation(sipYoy, monthly, sipMonths) : null;
+  const lead = monthly ? bestLeadLag(sipYoy, monthly, sipMonths) : null;
+  const data = useMemo(
+    () => (!rows || !monthly ? [] : daily ? rows.map((r) => ({ key: r.date, v: r.value })) : months.map((m) => ({ key: m, v: monthly.get(m) ?? null }))),
+    [rows, monthly, daily, months]
+  );
+  // Daily: one tick per month at its first session, so two ticks never read the same month.
+  const dailyTicks = useMemo(() => {
+    if (!daily || !rows) return undefined;
+    const firsts: string[] = [];
+    let last = "";
+    for (const r of rows) {
+      const m = r.date.slice(0, 7);
+      if (m !== last) firsts.push(r.date);
+      last = m;
+    }
+    return firsts;
+  }, [daily, rows]);
+  const values = data.map((d) => d.v).filter((v): v is number => v !== null);
+  const stats = meanSd(values);
+  const scale = niceScale([...values, ...(stats ? BANDS.map((b) => stats.mean + b.k * stats.sd) : [])]);
+  const what =
+    k === "ratio"
+      ? `Share price ÷ ${amc.maDays}D-avg AUM${amc.aumOnlyAveraging ? "" : ` (price ${amc.maDays}D-avg too)`}`
+      : k === "regression"
+        ? "Share price ÷ Best fit line price"
+        : "TTM PE";
+  return (
+    <div className="is-ov" aria-label={`${OVERLAY_LABEL[k]} · ${amc.name}`}>
+      <div className="is-ov-head">
+        <b style={{ color: OVERLAY_COLOR[k] }}>
+          <span className="is-sw" style={{ background: OVERLAY_COLOR[k] }} />
+          {OVERLAY_LABEL[k]} · {amc.name}
+        </b>
+        <span>
+          {what} · {daily ? "daily, to the latest close" : "month averages"} · bands: Mean ±1 / ±2 SD of the {daily ? "days" : "months"} shown
+        </span>
+        {failed ? (
+          <span>Couldn&apos;t load the {OVERLAY_LABEL[k]} data</span>
+        ) : rows === null ? (
+          <span>Loading…</span>
+        ) : corr ? (
+          <span>
+            Corr with SIP YoY <strong>{signed(corr.r)}</strong> · {corr.n} months
+            {lead && lead.shift !== 0 && (
+              <>
+                {" "}
+                · lead / lag (±3 months, {lead.n} common months): best <strong>{signed(lead.r)}</strong>, {leadLagText(lead.shift, OVERLAY_LABEL[k])}
+              </>
+            )}
+            {lead && lead.shift === 0 && <> · lead / lag (±3 months, {lead.n} common months): strongest in the same month</>}
+          </span>
+        ) : (
+          <span>Under {MIN_CORRELATION_MONTHS} months of overlap with SIP YoY to compare</span>
+        )}
+      </div>
+      <div className="is-ov-chart">
+        {values.length === 0 ? (
+          <p className="aa-note">{rows === null || failed ? "" : `No ${OVERLAY_LABEL[k]} data in this range.`}</p>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart data={data} margin={{ top: 8, right: 48, left: 8, bottom: 4 }} syncId={daily ? undefined : SYNC_ID}>
+              <CartesianGrid stroke="#eef0f3" vertical={false} />
+              <XAxis
+                dataKey="key"
+                ticks={dailyTicks}
+                tickFormatter={daily ? dayLabel : monthShortLabel}
+                tick={{ fontSize: 11, fill: "#686b72" }}
+                minTickGap={daily ? 40 : 24}
+              />
+              <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={OVERLAY_TICK[k]} tick={{ fontSize: 11, fill: "#686b72" }} width={48} />
+              <Tooltip
+                content={(p) => (
+                  <LevelsTooltip
+                    active={p.active}
+                    payload={p.payload}
+                    label={p.label}
+                    title={`${OVERLAY_LABEL[k]} · ${amc.name}`}
+                    valueName={k === "pe" ? "PE" : "Ratio"}
+                    when={(key) => (daily ? key : monthLabel(key))}
+                    fmt={OVERLAY_VALUE[k]}
+                    stats={stats}
+                  />
+                )}
+              />
+              {stats &&
+                BANDS.map((b) => (
+                  <ReferenceLine
+                    key={b.key}
+                    y={stats.mean + b.k * stats.sd}
+                    stroke={b.color}
+                    strokeDasharray={b.k === 0 ? undefined : "4 4"}
+                    label={{ value: b.label, position: "right", fontSize: 10, fill: b.color }}
+                  />
+                ))}
+              <Line type="monotone" dataKey="v" stroke={OVERLAY_COLOR[k]} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TrendPanel({
   points,
   latest,
   followRange,
   allWindow,
+  amc,
 }: {
   points: readonly MonthlyFlowPoint[];
   latest: string;
   followRange: RangeOption;
   allWindow: FitHistoryWindow | null;
+  amc: SipCompareAmc | null;
 }) {
   const [picked, setPicked] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
   const range = picked && picked.under === followRange ? picked.range : followRange;
   const setRange = (v: RangeOption) => setPicked({ range: v, under: followRange });
-  const [mode, setMode] = useState<"abs" | "yoy">("abs");
+  // YoY % opens first (2026-12-03, the user's call); Absolute is one click away.
+  const [mode, setMode] = useState<"abs" | "yoy">("yoy");
+  // Opens with the PE chart only, in Monthly view (2026-12-03, the user's call).
+  const [shown, setShown] = useState<Record<SipOverlayKey, boolean>>({ ratio: false, regression: false, pe: true });
+  const [lineView, setLineView] = useState<"monthly" | "daily">("monthly");
+  const anyShown = SIP_OVERLAY_KEYS.some((k) => shown[k]);
+  const { data: valuation, error: valuationError } = useAmcValuation(amc && shown.pe ? amc.slug : null);
   const full = useMemo(() => buildSeries(points), [points]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
   const { series, capped } = useMemo(() => {
@@ -113,6 +350,39 @@ function TrendPanel({
   const absScale = niceScale(series.map((p) => p.value));
   const yoyScale = niceScale([...yoys, ...bandValues]);
   const tooltipStyle = { background: "#fff", border: "1px solid #d9d9d4", borderRadius: 0, fontSize: 12 };
+
+  // The AMC lines: the Ratio and Regression tabs' own series on the toolbar's
+  // Moving avg / AUM-only avg, and the PE chart's TTM PE (with today's live
+  // point). All start at this chart's first month -- the Ratio and the
+  // Regression fit take that as a From date -- rather than counting the
+  // range back from today, so a 6M / 1Y range covers the same months as the
+  // SIP chart (whose latest month lags today by AMFI's ~10-day publishing).
+  const months = useMemo(() => series.map((p) => p.key), [series]);
+  const sipYoy = useMemo(() => new Map(series.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const]))), [series]);
+  const windowStart = months.length ? `${months[0]}-01` : null;
+  const lineRange: RangeOption = windowStart ? (`from:${windowStart}` as RangeOption) : range;
+  // Today's (IST) month is still running: no month average for it in the correlations.
+  const runningMonth = toIstDateString(new Date()).slice(0, 7);
+  const lines = useMemo(() => {
+    const out: Record<SipOverlayKey, DatedValue[] | null> = { ratio: null, regression: null, pe: null };
+    if (!amc) return out;
+    const { entry } = amc;
+    if (shown.ratio) {
+      out.ratio = ratioDailySeries(entry.aumHistory, entry.stockPriceSeries, { maDays: amc.maDays, range: lineRange, aumOnlyAveraging: amc.aumOnlyAveraging });
+    }
+    if (shown.regression) {
+      const fit = computeRegressionResult(entry.aumHistory, entry.stockPriceSeries, {
+        maWindow: amc.maDays,
+        extraLagDays: amc.extraLagDays as ExtraLagDays,
+        range: lineRange,
+      });
+      out.regression = regressionRatioSeries(fit);
+    }
+    if (shown.pe && valuation) {
+      out.pe = peDailySeries(withLiveValuationPoint(valuation.points, entry.stockPriceSeries.at(-1), entry.stockPriceSeries), windowStart);
+    }
+    return out;
+  }, [amc, shown, lineRange, windowStart, valuation]);
 
   return (
     <section className="pl-panel" aria-label="Industry SIP trend">
@@ -138,6 +408,35 @@ function TrendPanel({
           <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
         )}
       </div>
+      <div className="is-ctrl">
+        <span>Compare {amc ? amc.name : ""}</span>
+        <span className="is-seg" role="group" aria-label="Compare with the AMC's lines">
+          {SIP_OVERLAY_KEYS.map((k) => (
+            <button
+              key={k}
+              type="button"
+              aria-pressed={shown[k]}
+              disabled={!amc}
+              onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
+              title={amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the SIP chart` : "Loading the AMC's data…"}
+            >
+              <span className="is-sw" style={{ background: OVERLAY_COLOR[k] }} />
+              {OVERLAY_LABEL[k]}
+            </button>
+          ))}
+        </span>
+        {anyShown && (
+          <Segment
+            label="AMC lines"
+            options={[
+              { value: "monthly" as const, label: "Monthly" },
+              { value: "daily" as const, label: "Daily" },
+            ]}
+            value={lineView}
+            onChange={setLineView}
+          />
+        )}
+      </div>
       {mode === "yoy" && stats && current !== null && z !== null && (
         <p className="is-read">
           Mean YoY {pctText(stats.mean)} · Current {pctText(current)} ·{" "}
@@ -151,7 +450,7 @@ function TrendPanel({
       <div className="is-chart">
         <ResponsiveContainer width="100%" height="100%">
           {mode === "abs" ? (
-            <LineChart data={series} margin={{ top: 12, right: 24, left: 8, bottom: 4 }}>
+            <LineChart data={series} margin={{ top: 12, right: 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
               <CartesianGrid stroke="#eef0f3" vertical={false} />
               <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
               <YAxis
@@ -169,7 +468,7 @@ function TrendPanel({
               <Line type="monotone" dataKey="value" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
             </LineChart>
           ) : (
-            <LineChart data={series} margin={{ top: 12, right: 48, left: 8, bottom: 4 }}>
+            <LineChart data={series} margin={{ top: 12, right: 48, left: 8, bottom: 4 }} syncId={SYNC_ID}>
               <CartesianGrid stroke="#eef0f3" vertical={false} />
               <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
               <YAxis
@@ -180,9 +479,18 @@ function TrendPanel({
                 width={48}
               />
               <Tooltip
-                contentStyle={tooltipStyle}
-                labelFormatter={(k) => monthLabel(String(k))}
-                formatter={(v) => [typeof v === "number" ? pctText(v) : "—", "YoY"]}
+                content={(p) => (
+                  <LevelsTooltip
+                    active={p.active}
+                    payload={p.payload}
+                    label={p.label}
+                    title="Industry SIP YoY"
+                    valueName="YoY"
+                    when={monthLabel}
+                    fmt={pctText}
+                    stats={stats}
+                  />
+                )}
               />
               {stats &&
                 BANDS.map((b) => (
@@ -199,6 +507,20 @@ function TrendPanel({
           )}
         </ResponsiveContainer>
       </div>
+      {amc &&
+        SIP_OVERLAY_KEYS.filter((k) => shown[k]).map((k) => (
+          <OverlayChart
+            key={`${k}-${amc.slug}`}
+            k={k}
+            amc={amc}
+            rows={lines[k]}
+            failed={k === "pe" && Boolean(valuationError) && !valuation}
+            months={months}
+            daily={lineView === "daily"}
+            sipYoy={sipYoy}
+            runningMonth={runningMonth}
+          />
+        ))}
     </section>
   );
 }
@@ -254,23 +576,30 @@ export function IndustrySipView({
   points,
   followRange,
   allWindow,
+  amc = null,
 }: {
   points: readonly MonthlyFlowPoint[] | undefined;
   /** Ratio / Regression's period, which the trend chart follows. */
   followRange: RangeOption;
   /** The daily AUM history (2 Jan 2023 → today): the trend chart's All. */
   allWindow: FitHistoryWindow | null;
+  /** The selected AMC, whose lines the Compare toggles stack under the chart. */
+  amc?: SipCompareAmc | null;
 }) {
   if (!points) return <p className="aa-note">Loading AMFI&apos;s industry SIP…</p>;
   if (points.length === 0) return <p className="aa-note">No industry SIP data yet.</p>;
   const latest = monthKey([...points].sort((a, b) => (a.monthEndDate < b.monthEndDate ? -1 : 1)).at(-1)!.monthEndDate);
   return (
     <div className="is-view">
-      <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} />
+      <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} amc={amc} />
       <LedgerPanel points={points} />
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry
         Flows). Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown.
+        Compare stacks the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 SD over the same range: the
+        Ratio and Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and the
+        PE chart&apos;s TTM PE. Correlations use month averages against SIP YoY; the lead / lag check moves the AMC line up to 3 months
+        either way.
       </p>
     </div>
   );

@@ -171,7 +171,8 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const blendIds = useActiveGoldSilverBlendAmcIds();
   const [section, setSection] = useState<AmcAnalyticsSection>("summary");
   const [slug, setSlug] = useState(AMC_TABS[0].slug);
-  // AMFI's industry-wide SIP: not about one AMC, so the AMC tabs hide.
+  // AMFI's industry-wide SIP: the strip shows the latest industry SIP; the AMC
+  // tabs stay (2026-12-03) and pick whose lines the Compare toggles stack under it.
   const isIndustry = section === "industry-sip";
   const { data: flows } = useIndustryMonthlyFlows();
   const latestFlow = flows?.points.length ? flows.points.reduce((a, b) => (a.monthEndDate > b.monthEndDate ? a : b)) : undefined;
@@ -322,7 +323,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             <Skeleton className="h-96 w-full" />
           ) : (
             <div className="pl-ledger">
-              <div className="pl-tabs" role="tablist" aria-label="AMC" hidden={isIndustry}>
+              <div className="pl-tabs" role="tablist" aria-label="AMC">
                 {tabs.map((t) => (
                   <button
                     key={t.slug}
@@ -348,7 +349,23 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
               </div>
 
               {isIndustry ? (
-                <IndustrySipView points={flows?.points} followRange={fitControls.range} allWindow={aumHistoryWindow(entry)} />
+                <IndustrySipView
+                  points={flows?.points}
+                  followRange={fitControls.range}
+                  allWindow={aumHistoryWindow(entry)}
+                  amc={
+                    entry && data?.defaults
+                      ? {
+                          slug,
+                          name: tabLabel,
+                          entry,
+                          maDays: fitControls.maDays,
+                          aumOnlyAveraging: fitControls.aumOnlyAveraging,
+                          extraLagDays: data.defaults.extraLagDays,
+                        }
+                      : null
+                  }
+                />
               ) : section === "summary" ? (
                 model && selections ? (
                   <>

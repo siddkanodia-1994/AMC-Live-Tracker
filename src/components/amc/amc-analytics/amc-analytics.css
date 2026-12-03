@@ -629,6 +629,20 @@
 .aa .is-t tr.is-blk td { background: var(--pl-ledger-head); color: var(--pl-on-dark); font-weight: 500; text-align: center; padding: 5px 8px; border-left: 1px solid var(--pl-ledger-grid); }
 .aa .is-t tr.is-muted th, .aa .is-t tr.is-muted td { color: var(--pl-color-text-muted); }
 @media (max-width: 700px) { .aa .is-chart { height: 260px; padding: 4px 4px 8px; } }
+/* Industry SIP: the AMC's Ratio / Regression ratio / PE charts stacked under the SIP chart (one per toggle). */
+.aa .is-ov { border-top: 1px solid var(--pl-ledger-rule); }
+.aa .is-ov-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 12px 0; font-size: 12px; color: var(--pl-color-text-muted); }
+.aa .is-ov-head b { font: 600 12px/1.3 var(--pl-font-condensed); letter-spacing: 0.04em; text-transform: uppercase; }
+.aa .is-ov-chart { height: 180px; padding: 4px 12px 10px; }
+.aa .is-sw { display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 1px; }
+.aa .is-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
+/* The hover box: the point's value and σ, then the band levels. */
+.aa .is-tip { background: #fff; border: 1px solid #d9d9d4; padding: 6px 9px; font-size: 12px; min-width: 190px; color: #1f2328; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); }
+.aa .is-tip-h { font-weight: 600; margin-bottom: 4px; }
+.aa .is-tip-row { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; line-height: 1.5; }
+.aa .is-tip-row b { text-align: right; font-weight: 600; }
+.aa .is-tip-val { border-bottom: 1px solid #eef0f3; padding-bottom: 3px; margin-bottom: 3px; }
+@media (max-width: 700px) { .aa .is-ov-chart { height: 150px; padding: 2px 4px 8px; } }
 
 /* AUM Predictor: the what-if and the live fair value, one under the other. */
 .aa .aa-stack { display: grid; gap: 16px; }

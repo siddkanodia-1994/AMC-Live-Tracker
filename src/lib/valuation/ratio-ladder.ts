@@ -23,11 +23,42 @@ export interface RatioLadder {
 
 export const RATIO_LADDER_SDS = [2, 1, 0, -1, -2] as const;
 
-export function computeRatioLadder(
+export type RatioOptions = { maDays: number; range: RangeOption; aumOnlyAveraging: boolean };
+
+export function computeRatioLadder(aumHistory: AumHistoryPoint[], stockPriceSeries: AmcStockPricePoint[], opts: RatioOptions): RatioLadder | null {
+  const { dates, aum, price } = alignedRatioPoints(aumHistory, stockPriceSeries, opts);
+  const stats = priceToAumRatioStats(aum, price);
+  const last = aum.length - 1;
+  if (!stats || last < 0 || aum[last] === 0) return null;
+  const currentRatio = price[last] / aum[last];
+  return {
+    meanRatio: stats.meanRatio,
+    stdDev: stats.stdDev,
+    n: stats.n,
+    currentRatio,
+    zScore: stats.stdDev !== 0 ? (currentRatio - stats.meanRatio) / stats.stdDev : null,
+    aumCr: aum[last],
+    from: dates[0],
+    to: dates[last],
+  };
+}
+
+/** The daily ratio (price ÷ MA'd AUM) the ladder and the Ratio chart are built from, one point per aligned day. */
+export function ratioDailySeries(
   aumHistory: AumHistoryPoint[],
   stockPriceSeries: AmcStockPricePoint[],
-  opts: { maDays: number; range: RangeOption; aumOnlyAveraging: boolean }
-): RatioLadder | null {
+  opts: RatioOptions
+): { date: string; value: number }[] {
+  const { dates, aum, price } = alignedRatioPoints(aumHistory, stockPriceSeries, opts);
+  return dates.flatMap((date, i) => (aum[i] !== 0 ? [{ date, value: price[i] / aum[i] }] : []));
+}
+
+// Smooth over the full history, then range-filter, then align AUM / price by date.
+function alignedRatioPoints(
+  aumHistory: AumHistoryPoint[],
+  stockPriceSeries: AmcStockPricePoint[],
+  opts: RatioOptions
+): { dates: string[]; aum: number[]; price: number[] } {
   const data = trimToLastContinuousRun(aumHistory);
   const aumMa = computeMovingAverage(
     data.map((d) => d.liveAumCr),
@@ -58,18 +89,5 @@ export function computeRatioLadder(
       price.push(p.price);
     }
   }
-  const stats = priceToAumRatioStats(aum, price);
-  const last = aum.length - 1;
-  if (!stats || last < 0 || aum[last] === 0) return null;
-  const currentRatio = price[last] / aum[last];
-  return {
-    meanRatio: stats.meanRatio,
-    stdDev: stats.stdDev,
-    n: stats.n,
-    currentRatio,
-    zScore: stats.stdDev !== 0 ? (currentRatio - stats.meanRatio) / stats.stdDev : null,
-    aumCr: aum[last],
-    from: dates[0],
-    to: dates[last],
-  };
+  return { dates, aum, price };
 }
