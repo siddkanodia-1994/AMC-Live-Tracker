@@ -8,16 +8,25 @@ import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summa
 import { fromRangeDate, RANGE_OPTIONS, rangeMonths, type RangeOption } from "@/lib/aum/date-range";
 import { RangeFromButton } from "@/components/amc/range-from-button";
 import type { MonthlyFlowPoint } from "@/lib/aum/industry-flows";
-import { buildIndustrySipLedger, buildIndustrySipSeries, meanSdPopulation, monthKey, monthLabel, monthShortLabel, type IndustrySipRow } from "@/lib/aum/industry-sip";
 import {
-  bestLeadLag,
-  leadLagText,
+  buildIndustrySipLedger,
+  buildIndustrySipSeries,
+  meanSdPopulation,
+  monthKey,
+  monthLabel,
+  monthShortLabel,
+  shiftMonth,
+  type IndustrySipRow,
+} from "@/lib/aum/industry-sip";
+import {
   completeMonthlyAverages,
+  MAX_SIP_SHIFT_MONTHS,
   MIN_CORRELATION_MONTHS,
   peDailySeries,
   regressionRatioSeries,
+  shiftedSipCorrelation,
   SIP_OVERLAY_KEYS,
-  sipCorrelation,
+  sipShiftText,
   type DatedValue,
   type SipOverlayKey,
 } from "@/lib/aum/industry-sip-overlay";
@@ -177,10 +186,10 @@ function LevelsTooltip({
   );
 }
 
-// One AMC line under the SIP chart, in its own units and its own Mean / ±1 SD
-// bands, on the same months (Monthly) or every session (Daily). Its heading
-// gives how it moves with SIP YoY %: the correlation of month averages, and
-// the best one with the AMC line moved up to ±3 months.
+// One AMC line under the SIP chart, in its own units and its own Mean / ±1 /
+// ±2 SD bands, on the same months (Monthly) or every session (Daily). Its
+// heading gives how it moves with SIP YoY % (month averages): Corr and R²,
+// with SIP shifted by the lead / lag the stepper is on.
 function OverlayChart({
   k,
   amc,
@@ -188,7 +197,8 @@ function OverlayChart({
   failed,
   months,
   daily,
-  sipYoy,
+  sipYoyAll,
+  sipShift,
   runningMonth,
 }: {
   k: SipOverlayKey;
@@ -198,14 +208,14 @@ function OverlayChart({
   failed: boolean;
   months: readonly string[];
   daily: boolean;
-  sipYoy: ReadonlyMap<string, number>;
+  /** Every month's SIP YoY (the whole history, so a shift can reach before the chart's first month). */
+  sipYoyAll: ReadonlyMap<string, number>;
+  sipShift: number;
   /** Today's month, still running: left out of the month averages. */
   runningMonth: string | null;
 }) {
   const monthly = useMemo(() => (rows ? completeMonthlyAverages(rows, runningMonth) : null), [rows, runningMonth]);
-  const sipMonths = useMemo(() => months.filter((m) => sipYoy.has(m)), [months, sipYoy]);
-  const corr = monthly ? sipCorrelation(sipYoy, monthly, sipMonths) : null;
-  const lead = monthly ? bestLeadLag(sipYoy, monthly, sipMonths) : null;
+  const corr = monthly ? shiftedSipCorrelation(sipYoyAll, monthly, months, sipShift) : null;
   const data = useMemo(
     () => (!rows || !monthly ? [] : daily ? rows.map((r) => ({ key: r.date, v: r.value })) : months.map((m) => ({ key: m, v: monthly.get(m) ?? null }))),
     [rows, monthly, daily, months]
@@ -247,17 +257,13 @@ function OverlayChart({
           <span>Loading…</span>
         ) : corr ? (
           <span>
-            Corr with SIP YoY <strong>{signed(corr.r)}</strong> · {corr.n} months
-            {lead && lead.shift !== 0 && (
-              <>
-                {" "}
-                · lead / lag (±3 months, {lead.n} common months): best <strong>{signed(lead.r)}</strong>, {leadLagText(lead.shift, OVERLAY_LABEL[k])}
-              </>
-            )}
-            {lead && lead.shift === 0 && <> · lead / lag (±3 months, {lead.n} common months): strongest in the same month</>}
+            vs SIP YoY{sipShift !== 0 ? ` (${sipShiftText(sipShift)})` : ""}: Corr <strong>{signed(corr.r)}</strong> · R²{" "}
+            <strong>{corr.r2.toFixed(2)}</strong> · {corr.n} months
           </span>
         ) : (
-          <span>Under {MIN_CORRELATION_MONTHS} months of overlap with SIP YoY to compare</span>
+          <span>
+            Under {MIN_CORRELATION_MONTHS} months of overlap with SIP YoY{sipShift !== 0 ? ` (${sipShiftText(sipShift)})` : ""} to compare
+          </span>
         )}
       </div>
       <div className="is-ov-chart">
@@ -358,7 +364,25 @@ function TrendPanel({
   // range back from today, so a 6M / 1Y range covers the same months as the
   // SIP chart (whose latest month lags today by AMFI's ~10-day publishing).
   const months = useMemo(() => series.map((p) => p.key), [series]);
-  const sipYoy = useMemo(() => new Map(series.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const]))), [series]);
+  // SIP lead / lag (±6, the user's stepper): the SIP line is drawn `sipShift`
+  // months later (+, SIP leads) or earlier (−), so each month on the axis
+  // shows the SIP being compared with the AMC lines' same month. Taken from
+  // the whole history, so a shift can bring in SIP from before the window.
+  // The bands, Mean and Z-score stay those of the months as published.
+  const [sipShift, setSipShift] = useState(0);
+  const sipYoyAll = useMemo(() => new Map(full.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const]))), [full]);
+  const plotted = useMemo(() => {
+    if (sipShift === 0) return series;
+    const byKey = new Map(full.map((p) => [p.key, p]));
+    return months.map((x) => {
+      const src = byKey.get(shiftMonth(x, -sipShift));
+      return { key: x, value: src?.value ?? null, yoyPct: src?.yoyPct ?? null };
+    });
+  }, [series, full, months, sipShift]);
+  const sipMonthAt = (x: string) => (sipShift === 0 ? monthLabel(x) : `${monthLabel(shiftMonth(x, -sipShift))} SIP, drawn at ${monthLabel(x)}`);
+  // The axes cover what's drawn: a shift can bring in SIP from outside the window.
+  const shownYoyScale = sipShift === 0 ? yoyScale : niceScale([...plotted.flatMap((p) => (p.yoyPct === null ? [] : [p.yoyPct])), ...bandValues]);
+  const shownAbsScale = sipShift === 0 ? absScale : niceScale(plotted.flatMap((p) => (p.value === null ? [] : [p.value])));
   const windowStart = months.length ? `${months[0]}-01` : null;
   const lineRange: RangeOption = windowStart ? (`from:${windowStart}` as RangeOption) : range;
   // Today's (IST) month is still running: no month average for it in the correlations.
@@ -436,6 +460,32 @@ function TrendPanel({
             onChange={setLineView}
           />
         )}
+        <span>SIP lead / lag</span>
+        <span className="is-seg is-step" role="group" aria-label="SIP lead or lag, in months">
+          <button
+            type="button"
+            aria-label="Shift SIP one month earlier"
+            disabled={sipShift <= -MAX_SIP_SHIFT_MONTHS}
+            onClick={() => setSipShift((s) => Math.max(-MAX_SIP_SHIFT_MONTHS, s - 1))}
+          >
+            −
+          </button>
+          <output aria-live="polite" title={sipShiftText(sipShift)}>
+            {sipShift === 0 ? "0" : `${sipShift > 0 ? "+" : "−"}${Math.abs(sipShift)}`} mo
+          </output>
+          <button
+            type="button"
+            aria-label="Shift SIP one month later"
+            disabled={sipShift >= MAX_SIP_SHIFT_MONTHS}
+            onClick={() => setSipShift((s) => Math.min(MAX_SIP_SHIFT_MONTHS, s + 1))}
+          >
+            +
+          </button>
+          <button type="button" disabled={sipShift === 0} onClick={() => setSipShift(0)}>
+            Reset
+          </button>
+        </span>
+        <span>{sipShiftText(sipShift)}</span>
       </div>
       {mode === "yoy" && stats && current !== null && z !== null && (
         <p className="is-read">
@@ -445,35 +495,41 @@ function TrendPanel({
             {z.toFixed(2)}σ
           </span>{" "}
           · {stats.n} months
+          {sipShift !== 0 && (
+            <>
+              {" "}
+              · line drawn {Math.abs(sipShift)} month{Math.abs(sipShift) === 1 ? "" : "s"} {sipShift > 0 ? "later" : "earlier"} ({sipShiftText(sipShift)})
+            </>
+          )}
         </p>
       )}
       <div className="is-chart">
         <ResponsiveContainer width="100%" height="100%">
           {mode === "abs" ? (
-            <LineChart data={series} margin={{ top: 12, right: 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
+            <LineChart data={plotted} margin={{ top: 12, right: 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
               <CartesianGrid stroke="#eef0f3" vertical={false} />
               <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
               <YAxis
-                domain={absScale.domain}
-                ticks={absScale.ticks}
+                domain={shownAbsScale.domain}
+                ticks={shownAbsScale.ticks}
                 tickFormatter={(v: number) => formatLedgerInr(v)}
                 tick={{ fontSize: 11, fill: "#686b72" }}
                 width={64}
               />
               <Tooltip
                 contentStyle={tooltipStyle}
-                labelFormatter={(k) => monthLabel(String(k))}
-                formatter={(v) => [`₹${formatLedgerInr(Number(v))} Cr`, "SIP"]}
+                labelFormatter={(k) => sipMonthAt(String(k))}
+                formatter={(v) => [typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—", "SIP"]}
               />
-              <Line type="monotone" dataKey="value" stroke="#2563eb" strokeWidth={2} dot={false} isAnimationActive={false} />
+              <Line type="monotone" dataKey="value" stroke="#2563eb" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
             </LineChart>
           ) : (
-            <LineChart data={series} margin={{ top: 12, right: 48, left: 8, bottom: 4 }} syncId={SYNC_ID}>
+            <LineChart data={plotted} margin={{ top: 12, right: 48, left: 8, bottom: 4 }} syncId={SYNC_ID}>
               <CartesianGrid stroke="#eef0f3" vertical={false} />
               <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
               <YAxis
-                domain={yoyScale.domain}
-                ticks={yoyScale.ticks}
+                domain={shownYoyScale.domain}
+                ticks={shownYoyScale.ticks}
                 tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
                 tick={{ fontSize: 11, fill: "#686b72" }}
                 width={48}
@@ -486,7 +542,7 @@ function TrendPanel({
                     label={p.label}
                     title="Industry SIP YoY"
                     valueName="YoY"
-                    when={monthLabel}
+                    when={sipMonthAt}
                     fmt={pctText}
                     stats={stats}
                   />
@@ -517,7 +573,8 @@ function TrendPanel({
             failed={k === "pe" && Boolean(valuationError) && !valuation}
             months={months}
             daily={lineView === "daily"}
-            sipYoy={sipYoy}
+            sipYoyAll={sipYoyAll}
+            sipShift={sipShift}
             runningMonth={runningMonth}
           />
         ))}
@@ -596,10 +653,10 @@ export function IndustrySipView({
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry
         Flows). Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown.
-        Compare stacks the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 SD over the same range: the
-        Ratio and Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and the
-        PE chart&apos;s TTM PE. Correlations use month averages against SIP YoY; the lead / lag check moves the AMC line up to 3 months
-        either way.
+        Compare stacks the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range:
+        the Ratio and Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and
+        the PE chart&apos;s TTM PE. Corr and R² use month averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months
+        later (+, SIP leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it.
       </p>
     </div>
   );

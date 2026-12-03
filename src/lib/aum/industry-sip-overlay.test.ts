@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  bestLeadLag,
   completeMonthlyAverages,
-  leadLagText,
   monthlyAverages,
   pearson,
   peDailySeries,
   regressionRatioSeries,
+  shiftedSipCorrelation,
   sipCorrelation,
+  sipShiftText,
 } from "./industry-sip-overlay";
 import { shiftMonth } from "./industry-sip";
 import { computeRegressionResult } from "../amc-stock/regression-engine";
@@ -103,29 +103,31 @@ describe("month averages and correlation", () => {
     expect(sipCorrelation(SIP, six, MONTHS)).toEqual({ r: expect.closeTo(1, 12), n: 6 });
   });
 
-  it("lead / lag: finds the shift where the AMC line repeats SIP two months later", () => {
-    // line in month m + 2 = SIP in month m (and a little noise elsewhere).
-    const line = new Map(MONTHS.map((m, i) => [shiftMonth(m, 2), SIP.get(m)! * 50 + 1 + 0.001 * Math.cos(i * 7)]));
-    const best = bestLeadLag(SIP, line, MONTHS)!;
-    expect(best.shift).toBe(2);
-    expect(best.r).toBeGreaterThan(0.99);
-    // Every shift is judged on the same months: those with the line at m − 3 … m + 3 (Jun 2024 – Nov 2025).
-    expect(best.n).toBe(18);
-    expect(leadLagText(best.shift, "Ratio")).toBe("SIP leads by 2 months");
-    // Reversed: the line runs a month ahead of SIP.
-    const ahead = new Map(MONTHS.map((m) => [shiftMonth(m, -1), SIP.get(m)!]));
-    expect(bestLeadLag(SIP, ahead, MONTHS)!.shift).toBe(-1);
-    expect(leadLagText(-1, "PE ratio")).toBe("PE ratio leads by 1 month");
-    expect(leadLagText(0, "PE ratio")).toBe("same month");
+  it("SIP shifted +2 (SIP leads): the line's month x against SIP from x − 2, as the chart draws it, with R²", () => {
+    // The AMC line repeats SIP two months later: line in m + 2 = SIP in m.
+    const chartMonths = MONTHS.slice(6); // the chart shows Jul 2024 – Dec 2025; SIP exists from Jan 2024
+    const line = new Map(MONTHS.map((m) => [shiftMonth(m, 2), SIP.get(m)! * 50 + 1]));
+    const at2 = shiftedSipCorrelation(SIP, line, chartMonths, 2)!;
+    expect(at2.r).toBeCloseTo(1, 12);
+    expect(at2.r2).toBeCloseTo(1, 12);
+    // Every chart month pairs, because SIP from before the chart's first month is used.
+    expect(at2.n).toBe(chartMonths.length);
+    const at0 = shiftedSipCorrelation(SIP, line, chartMonths, 0)!;
+    expect(at0.r).toBeLessThan(at2.r);
+    expect(at0.r2).toBeCloseTo(at0.r * at0.r, 12);
+    // Shift 0 is the plain same-month correlation.
+    expect(at0).toEqual({ ...sipCorrelation(SIP, line, chartMonths)!, r2: at0.r * at0.r });
   });
 
-  it("lead / lag can't pick a shift for losing its awkward edge months", () => {
-    // A line that matches SIP except one wild first month: a shift that simply drops
-    // that month would look better on its own pairs, but all shifts share the same months.
-    const line = new Map(MONTHS.map((m, i) => [m, i === 0 ? 99 : SIP.get(m)!]));
-    const best = bestLeadLag(SIP, line, MONTHS)!;
-    expect(best.shift).toBe(0);
-    expect(best.r).toBeCloseTo(1, 12);
+  it("SIP shifted −1 (SIP lags): the line runs a month ahead of SIP", () => {
+    const line = new Map(MONTHS.map((m) => [shiftMonth(m, -1), SIP.get(m)!]));
+    expect(shiftedSipCorrelation(SIP, line, MONTHS, -1)!.r).toBeCloseTo(1, 12);
+  });
+
+  it("describes the shift", () => {
+    expect(sipShiftText(0)).toBe("same month");
+    expect(sipShiftText(2)).toBe("SIP leads by 2 months");
+    expect(sipShiftText(-1)).toBe("SIP lags by 1 month");
   });
 
   it("leaves the running month out of the month averages", () => {
@@ -140,10 +142,10 @@ describe("month averages and correlation", () => {
     ]);
   });
 
-  it("keeps the sign of a strong negative correlation", () => {
+  it("keeps the sign of a strong negative correlation, R² positive", () => {
     const inverse = new Map(MONTHS.map((m) => [m, 2 - SIP.get(m)!]));
-    const best = bestLeadLag(SIP, inverse, MONTHS)!;
-    expect(best.shift).toBe(0);
-    expect(best.r).toBeCloseTo(-1, 12);
+    const c = shiftedSipCorrelation(SIP, inverse, MONTHS, 0)!;
+    expect(c.r).toBeCloseTo(-1, 12);
+    expect(c.r2).toBeCloseTo(1, 12);
   });
 });

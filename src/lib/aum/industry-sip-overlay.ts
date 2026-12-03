@@ -3,8 +3,9 @@
 // user's design). Each line is the one its own tab draws, on the Ratio /
 // Regression toolbar's Moving avg and AUM-only avg and the SIP chart's
 // range; this module turns the daily series into month averages and
-// measures how each one moves with SIP YoY % (correlation, and the best
-// correlation with up to ±3 months of lead / lag). Pure, so it's tested.
+// measures how each one moves with SIP YoY % -- correlation and R², with SIP
+// shifted by the lead / lag the user steps through (±6 months). Pure, so
+// it's tested.
 
 import type { RegressionResult } from "../amc-stock/regression-engine";
 import { computeModelRatioLadder } from "../amc-stock/model-ratio";
@@ -20,8 +21,8 @@ export interface DatedValue {
 
 /** Fewer paired months than this and no correlation is shown (SBI had 4 when this was built). */
 export const MIN_CORRELATION_MONTHS = 6;
-/** The lead / lag check tries the AMC line up to this many months either side of SIP. */
-export const MAX_LEAD_LAG_MONTHS = 3;
+/** How far the SIP lead / lag stepper goes either way, in months. */
+export const MAX_SIP_SHIFT_MONTHS = 6;
 
 /** The Regression tab's Share price ÷ Model, one point per session of the levels line. */
 export function regressionRatioSeries(result: RegressionResult | null): DatedValue[] {
@@ -94,32 +95,31 @@ export function sipCorrelation(
   return r === null ? null : { r, n: a.length };
 }
 
-export interface LeadLag extends SipCorrelation {
-  /** > 0: SIP leads (SIP in month m matches the line in m + shift); < 0: the line leads; 0: same month. */
-  shift: number;
+export interface ShiftedCorrelation extends SipCorrelation {
+  /** r², the share of the line's month-to-month variation a straight line on SIP YoY explains. */
+  r2: number;
 }
 
 /**
- * The shift within ±maxShift months with the strongest correlation (by
- * size, sign kept; ties go to the smaller shift). Every shift is judged on
- * the SAME months -- those with SIP whose line value exists at every shift
- * tried -- so a shift can't win just by losing its awkward edge months; `n`
- * is that common count (smaller than the same-month correlation's).
+ * The AMC line against SIP YoY with SIP shifted `shift` months, exactly as
+ * the chart draws it: for each month x the chart shows (`chartMonths`), the
+ * line's month x is paired with SIP from month x − shift (taken from the full
+ * SIP history, so a shift doesn't drop months at the window's edge when that
+ * SIP exists). shift > 0: SIP leads -- January's SIP against March's line at +2.
  */
-export function bestLeadLag(
-  sipYoy: ReadonlyMap<string, number>,
+export function shiftedSipCorrelation(
+  sipYoyAll: ReadonlyMap<string, number>,
   line: ReadonlyMap<string, number>,
-  months: readonly string[],
-  maxShift = MAX_LEAD_LAG_MONTHS
-): LeadLag | null {
-  const shifts = [0, ...Array.from({ length: maxShift }, (_, i) => [i + 1, -(i + 1)]).flat()];
-  const common = months.filter((m) => sipYoy.has(m) && shifts.every((s) => line.has(shiftMonth(m, s))));
-  let best: LeadLag | null = null;
-  for (const shift of shifts) {
-    const c = sipCorrelation(sipYoy, line, common, shift);
-    if (c && (best === null || Math.abs(c.r) > Math.abs(best.r) + 1e-12)) best = { ...c, shift };
-  }
-  return best;
+  chartMonths: readonly string[],
+  shift: number
+): ShiftedCorrelation | null {
+  const c = sipCorrelation(
+    sipYoyAll,
+    line,
+    chartMonths.map((x) => shiftMonth(x, -shift)),
+    shift
+  );
+  return c ? { ...c, r2: c.r * c.r } : null;
 }
 
 /** Month averages without the month `skip` (the current, still-running month), for correlations. */
@@ -129,9 +129,9 @@ export function completeMonthlyAverages(rows: readonly DatedValue[], skip: strin
   return m;
 }
 
-/** "same month", "SIP leads by 2 months", "Ratio leads by 1 month". */
-export function leadLagText(shift: number, lineName: string): string {
+/** "same month", "SIP leads by 2 months", "SIP lags by 1 month" for a SIP shift. */
+export function sipShiftText(shift: number): string {
   if (shift === 0) return "same month";
   const n = Math.abs(shift);
-  return `${shift > 0 ? "SIP" : lineName} leads by ${n} month${n === 1 ? "" : "s"}`;
+  return `SIP ${shift > 0 ? "leads" : "lags"} by ${n} month${n === 1 ? "" : "s"}`;
 }
