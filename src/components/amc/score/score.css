@@ -91,3 +91,25 @@
 .aa .sc .hover\:bg-\[\#38383a\]:hover { background-color: #d9d9d4; }
 .aa .sc .hover\:bg-\[\#28b84d\]:hover { background-color: #065f18; }
 .aa .sc .hover\:border-\[\#48484a\]:hover, .aa .sc .hover\:border-\[\#0a84ff\]:hover { border-color: var(--pl-color-primary); }
+
+/* Dark charts, only while the app's dark-mode toggle is on (.dark on <html>).
+   Just the plot box goes dark (the card around it stays as is), in the old
+   site's colours: #1c1c1e plot, #2c2c2e grid, #98989d text, its dark tooltip.
+   CSS only: the page files and their numbers are untouched. */
+.dark .aa .sc .recharts-responsive-container { background: #1c1c1e; }
+.dark .aa .sc .recharts-cartesian-grid-horizontal line,
+.dark .aa .sc .recharts-cartesian-grid-vertical line { stroke: #2c2c2e !important; }
+.dark .aa .sc .recharts-polar-grid path,
+.dark .aa .sc .recharts-polar-grid line { stroke: #38383a !important; }
+.dark .aa .sc .recharts-reference-line line[stroke="#9a9ca3"] { stroke: #48484a; }
+.dark .aa .sc .recharts-cartesian-axis-line,
+.dark .aa .sc .recharts-cartesian-axis-tick-line { stroke: #38383a; }
+.dark .aa .sc .recharts-text { fill: #98989d !important; }
+.dark .aa .sc .recharts-default-tooltip {
+  background: #2c2c2e !important;
+  border: 1px solid #48484a !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4) !important;
+  color: #f5f5f7 !important;
+}
+.dark .aa .sc .recharts-default-tooltip .recharts-tooltip-label { color: #f5f5f7 !important; }
