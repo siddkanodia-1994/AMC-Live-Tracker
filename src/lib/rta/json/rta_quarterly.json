@@ -1,0 +1,152 @@
+{
+ "source": "20261120 Kfintech and CAMS Final file.xlsx",
+ "quarters": [
+  {
+   "q": "Mar-25",
+   "end": "2025-03",
+   "camsShare": 68.0,
+   "CAMS": {
+    "mfAsset": 258.46,
+    "mfNonAsset": 48.77,
+    "nonMf": 48.77,
+    "total": 356.0,
+    "opex": 197.0,
+    "ebitda": 159.0
+   },
+   "KFINTECH": {
+    "mf": 199.1,
+    "issuer": 42.0,
+    "intl": 41.0,
+    "total": 282.1,
+    "pbit": 153.0,
+    "pat": 85.0
+   }
+  },
+  {
+   "q": "Jun-25",
+   "end": "2025-06",
+   "camsShare": 68.0,
+   "CAMS": {
+    "mfAsset": 263.02,
+    "mfNonAsset": 44.96,
+    "nonMf": 46.02,
+    "total": 354.0,
+    "opex": 200.0,
+    "ebitda": 154.0
+   },
+   "KFINTECH": {
+    "mf": 204.4,
+    "issuer": 33.0,
+    "intl": 37.0,
+    "total": 274.4,
+    "pbit": 132.0,
+    "pat": 77.0
+   }
+  },
+  {
+   "q": "Sep-25",
+   "end": "2025-09",
+   "camsShare": 68.0,
+   "CAMS": {
+    "mfAsset": 276.72,
+    "mfNonAsset": 45.99,
+    "nonMf": 54.29,
+    "total": 377.0,
+    "opex": 209.0,
+    "ebitda": 168.0
+   },
+   "KFINTECH": {
+    "mf": 217.9,
+    "issuer": 48.0,
+    "intl": 43.0,
+    "total": 308.9,
+    "pbit": 159.0,
+    "pat": 93.0
+   }
+  },
+  {
+   "q": "Dec-25",
+   "end": "2025-12",
+   "camsShare": 68.0,
+   "CAMS": {
+    "mfAsset": 287.04,
+    "mfNonAsset": 46.41,
+    "nonMf": 56.55,
+    "total": 390.0,
+    "opex": 211.0,
+    "ebitda": 179.0
+   },
+   "KFINTECH": {
+    "mf": 224.4,
+    "issuer": 54.0,
+    "intl": 92.0,
+    "total": 370.4,
+    "pbit": 174.0,
+    "pat": 92.0
+   }
+  },
+  {
+   "q": "Mar-26",
+   "end": "2026-03",
+   "camsShare": 68.0,
+   "CAMS": {
+    "mfAsset": 288.35,
+    "mfNonAsset": 46.22,
+    "nonMf": 60.44,
+    "total": 395.0,
+    "opex": 212.0,
+    "ebitda": 183.0
+   },
+   "KFINTECH": {
+    "mf": 215.5,
+    "issuer": 36.0,
+    "intl": 96.0,
+    "total": 347.5,
+    "pbit": 132.0,
+    "pat": 81.0
+   }
+  },
+  {
+   "q": "Jun-26",
+   "end": "2026-06",
+   "camsShare": 67.2,
+   "CAMS": {
+    "mfAsset": 292.69,
+    "mfNonAsset": 43.45,
+    "nonMf": 58.86,
+    "total": 395.0,
+    "opex": 213.0,
+    "ebitda": 182.0
+   },
+   "KFINTECH": {
+    "mf": 217.81,
+    "issuer": 35.56,
+    "intl": 103.16,
+    "total": 356.53,
+    "pbit": 139.6,
+    "pat": 75.0
+   }
+  },
+  {
+   "q": "Sep-26",
+   "end": "2026-09",
+   "camsShare": 67.0,
+   "CAMS": {
+    "mfAsset": 303.05,
+    "mfNonAsset": 45.13,
+    "nonMf": 65.83,
+    "total": 414.0,
+    "opex": 224.0,
+    "ebitda": 190.0
+   },
+   "KFINTECH": {
+    "mf": 234.62,
+    "issuer": 56.17,
+    "intl": 110.98,
+    "total": 401.77,
+    "pbit": 172.62,
+    "pat": 100.34
+   }
+  }
+ ]
+}
