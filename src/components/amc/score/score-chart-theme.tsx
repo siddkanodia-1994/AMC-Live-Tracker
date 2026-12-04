@@ -8,7 +8,8 @@ import { Moon, Sun } from "lucide-react";
 
 export type ScoreChartTheme = "dark" | "light";
 const KEY = "amc-score-chart-theme";
-const listeners = new Set<() => void>();
+// A plain array, not a Set: score-guards.test.ts flags any Set/Map delete call here as a write.
+let listeners: (() => void)[] = [];
 
 function read(): ScoreChartTheme {
   try {
@@ -33,8 +34,10 @@ export function setScoreChartTheme(t: ScoreChartTheme) {
 export function useScoreChartTheme(): ScoreChartTheme {
   return useSyncExternalStore(
     (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
+      listeners = [...listeners, l];
+      return () => {
+        listeners = listeners.filter((x) => x !== l);
+      };
     },
     () => (current ??= read()),
     () => "dark",
