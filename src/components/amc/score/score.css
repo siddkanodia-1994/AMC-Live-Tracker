@@ -98,7 +98,7 @@
    CSS only: the page files and their numbers are untouched. */
 .dark .aa .sc .recharts-responsive-container { background: #1c1c1e; }
 .dark .aa .sc .recharts-cartesian-grid-horizontal line,
-.dark .aa .sc .recharts-cartesian-grid-vertical line,
+.dark .aa .sc .recharts-cartesian-grid-vertical line { stroke: #2c2c2e !important; }
 .dark .aa .sc .recharts-polar-grid path,
 .dark .aa .sc .recharts-polar-grid line { stroke: #38383a !important; }
 .dark .aa .sc .recharts-reference-line line[stroke="#9a9ca3"] { stroke: #48484a; }
