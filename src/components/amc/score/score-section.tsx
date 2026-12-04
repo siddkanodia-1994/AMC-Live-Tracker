@@ -1,12 +1,14 @@
 "use client";
 
 import "./score.css";
-import { Component, useEffect, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import dynamic from "next/dynamic";
 import { createSupabaseBrowser, scoreConfig } from "@/lib/score/client";
 import { safeQuery } from "@/lib/score/supabase-query";
 import type { ScoreCmpPrices } from "./pages/valuations";
 import type { ScoreRoute } from "./score-nav";
+import { ScoreChartThemeIcon, useScoreChartTheme } from "./score-chart-theme";
 
 // ── Pages: each loads only when opened, so AMC Analytics' own sections never fetch Score data ──
 const loading = () => <p className="aa-note">Loading…</p>;
@@ -62,8 +64,37 @@ export function ScorePage({ route, routeKey, cmp }: { route: ScoreRoute; routeKe
   }
   return (
     <ScoreErrorBoundary resetKey={routeKey}>
-      <div className="sc">{page}</div>
+      <ScoreFrame>{page}</ScoreFrame>
     </ScoreErrorBoundary>
+  );
+}
+
+// The .sc wrapper carries the SCORE charts' own Dark / Light choice (score.css
+// keys the chart colours off data-charts), switched by a small sun / moon icon
+// put in the corner of every chart card, without touching the page files.
+function ScoreFrame({ children }: { children: ReactNode }) {
+  const theme = useScoreChartTheme();
+  const ref = useRef<HTMLDivElement>(null);
+  const [cards, setCards] = useState<HTMLElement[]>([]);
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const scan = () => {
+      const found = [...root.querySelectorAll<HTMLElement>(".recharts-responsive-container")]
+        .map((c) => c.closest<HTMLElement>(".card, .glass"))
+        .filter((c, i, a): c is HTMLElement => !!c && a.indexOf(c) === i);
+      setCards((prev) => (prev.length === found.length && prev.every((c, i) => c === found[i]) ? prev : found));
+    };
+    scan();
+    const mo = new MutationObserver(scan);
+    mo.observe(root, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, []);
+  return (
+    <div className="sc" data-charts={theme} ref={ref}>
+      {children}
+      {cards.map((c, i) => createPortal(<ScoreChartThemeIcon />, c, `theme-icon-${i}`))}
+    </div>
   );
 }
 
