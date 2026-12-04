@@ -334,8 +334,8 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
           </button>
         </div>
         <div className="aa-groups" role="group" aria-label="Analytics group">
-          <button type="button" className="aa-group" aria-pressed={group === "amc"} onClick={goAmc} title="AMC">
-            AMC
+          <button type="button" className="aa-group" aria-pressed={group === "amc"} onClick={goAmc} title="AUM">
+            AUM
           </button>
           <button type="button" className="aa-group" aria-pressed={group === "score"} onClick={() => goScore(group === "score" ? scorePath : SCORE_HOME)} title="Score">
             SCORE
