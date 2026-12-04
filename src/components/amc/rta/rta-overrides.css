@@ -1,0 +1,10 @@
+/* AMC Analytics → RTA: the only hand-written RTA styles, loaded after the generated rta.css.
+   Phones: the old site's sidebar grid used `1fr`, which lets the side menu grow to its full
+   strip width and pushes the page sideways; AMC Analytics uses minmax(0, 1fr), so the menu
+   scrolls inside the screen instead. Same fix here. */
+@media (max-width: 900px) {
+  .aa.aa-rta,
+  .aa.aa-rta.is-nav-rail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

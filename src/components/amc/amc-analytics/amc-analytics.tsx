@@ -44,6 +44,8 @@ const AMC_TABS = LISTED_AMC_TABS;
 // styles stay out of this tab until then.
 const ScorePage = dynamic(() => import("@/components/amc/score/score-section").then((m) => m.ScorePage));
 const ScoreStrip = dynamic(() => import("@/components/amc/score/score-section").then((m) => m.ScoreStrip));
+// RTA (the RTA Live AUM Tracker) loads only when opened: no RTA code, styles or /api/rta reads before.
+const RtaSection = dynamic(() => import("@/components/amc/rta/rta-section").then((m) => m.RtaSection));
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -127,8 +129,10 @@ const SECTIONS: { key: AmcAnalyticsSection; label: string; icon: ReactNode }[] =
 
 // AMC | SCORE | RTA: the sidebar's groups, side by side like the exchanges
 // dashboard's EXCHANGES | BROKERS | MTF. SCORE is AMC Score (tusk-amc-dashboard)
-// brought in whole; RTA comes later.
-type AnalyticsGroup = "amc" | "score";
+// brought in whole; RTA is the RTA Live AUM Tracker, brought in whole too.
+type AnalyticsGroup = "amc" | "score" | "rta";
+// ?rta opens the RTA group (Back/Forward follow it), as ?score= does for SCORE.
+const RTA_PARAM = "rta";
 
 // PEG Ratio's CMP keys (old site) -> this app's listed-AMC slugs, so its
 // auto-fill uses our DHAN prices instead of Yahoo. The same four the old site
@@ -212,11 +216,12 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const [group, setGroup] = useState<AnalyticsGroup>("amc");
   const [scorePath, setScorePath] = useState(SCORE_HOME);
 
-  // A ?score=/amc/hdfc link opens SCORE on that page; Back/Forward follow it.
+  // A ?score=/amc/hdfc link opens SCORE on that page, ?rta opens RTA; Back/Forward follow them.
   useEffect(() => {
     const sync = () => {
       const path = scorePathFromUrl();
-      setGroup(path ? "score" : "amc");
+      const rta = new URLSearchParams(window.location.search).has(RTA_PARAM);
+      setGroup(path ? "score" : rta ? "rta" : "amc");
       if (path) setScorePath(path);
     };
     // The address bar is only readable after mount.
@@ -231,7 +236,11 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   };
   const goAmc = () => {
     setGroup("amc");
-    if (scorePathFromUrl() !== null) window.history.pushState(null, "", window.location.pathname);
+    if (scorePathFromUrl() !== null || new URLSearchParams(window.location.search).has(RTA_PARAM)) window.history.pushState(null, "", window.location.pathname);
+  };
+  const goRta = () => {
+    setGroup("rta");
+    if (!new URLSearchParams(window.location.search).has(RTA_PARAM)) window.history.pushState(null, "", `${window.location.pathname}?${RTA_PARAM}`);
   };
   const scoreRoute = parseScorePath(scorePath);
 
@@ -308,8 +317,25 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
     return { prices, source };
   }, [data, livePricesSettled, livePoints, livePrices?.marketOpen]);
 
+  const groupRow = (
+    <div className="aa-groups" role="group" aria-label="Analytics group">
+      <button type="button" className="aa-group" aria-pressed={group === "amc"} onClick={goAmc} title="AUM">
+        AUM
+      </button>
+      <button type="button" className="aa-group" aria-pressed={group === "score"} onClick={() => goScore(group === "score" ? scorePath : SCORE_HOME)} title="Score">
+        SCORE
+      </button>
+      <button type="button" className="aa-group" aria-pressed={group === "rta"} onClick={goRta} title="RTA">
+        RTA
+      </button>
+    </div>
+  );
+
   return (
-    <div className={`aa ${plexSans.variable} ${plexCondensed.variable}${navCollapsed ? " is-nav-rail" : ""}`}>
+    <>
+    {group === "rta" && <RtaSection groups={groupRow} shellClass={`${plexSans.variable} ${plexCondensed.variable}`} />}
+    {/* Hidden, not unmounted, while RTA is open: AUM and SCORE keep their state. */}
+    <div className={`aa ${plexSans.variable} ${plexCondensed.variable}${navCollapsed ? " is-nav-rail" : ""}`} style={group === "rta" ? { display: "none" } : undefined}>
       <aside className="aa-side" id="aa-side">
         <div className="aa-brand">
           <span className="aa-brand-mark" aria-hidden="true">
@@ -333,17 +359,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             </svg>
           </button>
         </div>
-        <div className="aa-groups" role="group" aria-label="Analytics group">
-          <button type="button" className="aa-group" aria-pressed={group === "amc"} onClick={goAmc} title="AUM">
-            AUM
-          </button>
-          <button type="button" className="aa-group" aria-pressed={group === "score"} onClick={() => goScore(group === "score" ? scorePath : SCORE_HOME)} title="Score">
-            SCORE
-          </button>
-          <button type="button" className="aa-group" disabled title="RTA: coming later">
-            RTA<span className="aa-group-soon">LATER</span>
-          </button>
-        </div>
+        {groupRow}
         {group === "amc" ? (
         <nav aria-label="AMC Analytics sections">
           <ul className="aa-nav">
@@ -550,5 +566,6 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
         </div>
       </div>
     </div>
+    </>
   );
 }
