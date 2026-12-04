@@ -35,7 +35,7 @@ export function HeaderStat({
   return (
     <Tooltip>
       <TooltipTrigger render={<div className="cursor-default" />}>{body}</TooltipTrigger>
-      <TooltipContent className="max-w-sm">{detail}</TooltipContent>
+      <TooltipContent side="bottom" align="start" className="max-w-sm">{detail}</TooltipContent>
     </Tooltip>
   );
 }

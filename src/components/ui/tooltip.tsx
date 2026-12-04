@@ -15,13 +15,17 @@ function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {
 
 function TooltipContent({
   className,
+  side,
+  align,
   sideOffset = 8,
   children,
   ...props
 }: TooltipPrimitive.Popup.Props & TooltipPrimitive.Positioner.Props) {
   return (
     <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Positioner sideOffset={sideOffset}>
+      {/* z-[60] on the positioner (the popup's own z-50 is trapped inside it)
+          keeps tooltips above the sticky z-50 header, e.g. its summary stats. */}
+      <TooltipPrimitive.Positioner side={side} align={align} sideOffset={sideOffset} className="z-[60]">
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
           className={cn(
