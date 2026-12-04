@@ -25,7 +25,8 @@ import { StockTab } from "@/components/stock/stock-tab";
 import { DailyDataTable } from "./daily-data-table";
 import { CorrectionsLog } from "./corrections-log";
 import { AmcAnalytics } from "./amc-analytics/amc-analytics";
-import { MarketStatusBadge } from "@/components/layout/market-status-badge";
+import { HeaderStatsPortal } from "@/components/layout/header-stats-slot";
+import { HeaderStat, FlowTag } from "./header-stat";
 import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
 import { useActiveGoldSilverBlendAmcIds, useGoldSilverBlend } from "@/components/layout/gold-silver-blend-context";
 import { SearchBar } from "@/components/layout/search-bar";
@@ -601,177 +602,159 @@ export function AmcGrid({
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <CardTitle className="text-sm font-normal text-muted-foreground">
-                Total Industry Equity Live AUM
-              </CardTitle>
-              <MarketStatusBadge />
-              {includeFlowEstimate && (
-                <span className="rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Incl. Est. Flow
-                </span>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            <div className="flex items-center gap-2">
-              {liveBlendPending ? (
-                <Skeleton className="h-9 w-48" />
+      <HeaderStatsPortal>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 [&>*+*]:border-l [&>*+*]:pl-5">
+          <HeaderStat
+            label="Industry Equity Live AUM"
+            tag={includeFlowEstimate ? <FlowTag /> : undefined}
+            value={
+              liveBlendPending ? (
+                <Skeleton className="h-5 w-28" />
               ) : (
-                <div className="text-3xl font-bold tabular-nums">
+                <span className="text-base font-bold tabular-nums">
                   {formatCr(includeFlowEstimate && totalFlowAdjustedLiveAumCr !== null ? totalFlowAdjustedLiveAumCr : data.totalLiveAumCr)}
-                </div>
-              )}
-              {!liveBlendPending && industryTotals.liveDeltaCr !== null && industryTotals.liveDeltaPct !== null && (
-                <AumDeltaBadge deltaCr={industryTotals.liveDeltaCr} deltaPct={industryTotals.liveDeltaPct} />
-              )}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {!liveBlendPending && lastQuarterEndDate !== null && lastQuarterEndLiveAumCr !== null && (
-                <>
-                  vs {formatShortDate(lastQuarterEndDate)}: {formatCr(lastQuarterEndLiveAumCr)} ·{" "}
-                </>
-              )}
-              {data.pricesAreLive ? (
-                <>
-                  Updated <RelativeTime iso={data.computedAt} />
-                </>
-              ) : (
-                `Prices as of ${formatShortDate(data.priceAsOfDate)} close`
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <div className="flex items-center gap-2">
-              <CardTitle className="text-sm font-normal text-muted-foreground">
-                {showGoldSilver
-                  ? "Average Industry AUM (Equity + Gold/Silver, last 90 days)"
-                  : "Average Industry Equity AUM (last 90 days)"}
-              </CardTitle>
-              {includeFlowEstimate && (
-                <span className="rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Incl. Est. Flow
                 </span>
-              )}
-              {showGoldSilver && (
-                <Tooltip>
-                  <TooltipTrigger className="text-muted-foreground hover:text-foreground">
-                    <InfoIcon className="size-3.5" />
-                    <span className="sr-only">About the Gold/Silver addition</span>
-                  </TooltipTrigger>
-                  <TooltipContent>
-                    The Gold/Silver portion is every AMC&apos;s latest disclosed quarterly AAUM (from the Gold &amp;
-                    Silver ETFs tab), added as a flat figure to both the current and previous 90-day equity averages
-                    — not itself a rolling 90-day figure, since ETFs have no daily AUM history to average.
-                  </TooltipContent>
-                </Tooltip>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            {data.asOfDate ? (
+              )
+            }
+            badge={
+              !liveBlendPending && industryTotals.liveDeltaCr !== null && industryTotals.liveDeltaPct !== null ? (
+                <AumDeltaBadge deltaCr={industryTotals.liveDeltaCr} deltaPct={industryTotals.liveDeltaPct} />
+              ) : undefined
+            }
+            detail={
               <>
-                <div className="text-3xl font-semibold tabular-nums text-muted-foreground">—</div>
-                <div className="text-xs text-muted-foreground">Not available for historical dates</div>
+                {!liveBlendPending && lastQuarterEndDate !== null && lastQuarterEndLiveAumCr !== null && (
+                  <>
+                    vs {formatShortDate(lastQuarterEndDate)}: {formatCr(lastQuarterEndLiveAumCr)} ·{" "}
+                  </>
+                )}
+                {data.pricesAreLive ? (
+                  <>
+                    Updated <RelativeTime iso={data.computedAt} />
+                  </>
+                ) : (
+                  `Prices as of ${formatShortDate(data.priceAsOfDate)} close`
+                )}
               </>
-            ) : (
-              <>
-                <div className="flex items-center gap-2">
-                  <div className="text-3xl font-semibold tabular-nums">
-                    {formatCr(
+            }
+          />
+
+          <HeaderStat
+            label={showGoldSilver ? "90d Avg AUM (Equity + Gold/Silver)" : "90d Avg Equity AUM"}
+            tag={includeFlowEstimate ? <FlowTag /> : undefined}
+            value={
+              <span className={`text-base font-semibold tabular-nums ${data.asOfDate ? "text-muted-foreground" : ""}`}>
+                {data.asOfDate
+                  ? "—"
+                  : formatCr(
                       (includeFlowEstimate ? industryTotals.total90dAvgAumCrFlowAdjusted : industryTotals.total90dAvgAumCr) +
                         (showGoldSilver ? etfIndustryTotalCr : 0)
                     )}
-                  </div>
-                  {/* Delta badge stays anchored to the pure MTM series either way --
-                      there's no flow-adjusted equivalent of the prior-90-day
-                      comparison baseline, same precedent as the headline card above. */}
-                  <AumDeltaBadge
-                    deltaCr={industryTotals.avgDeltaCr90d}
-                    deltaPct={
-                      showGoldSilver && industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr !== 0
-                        ? (industryTotals.total90dAvgAumCr + etfIndustryTotalCr) /
-                            (industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr) -
-                          1
-                        : industryTotals.avgDeltaPct90d
-                    }
-                  />
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  Previous 90d avg:{" "}
-                  {formatCr(
-                    showGoldSilver
-                      ? industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr
-                      : industryTotals.totalPrev90dAvgAumCr
-                  )}
-                  {data.prev90Start && data.prev90End && data.last90Start && data.last90End && (
-                    <>
-                      {" "}
-                      · {formatShortDate(data.prev90Start)} – {formatShortDate(data.prev90End)} vs{" "}
-                      {formatShortDate(data.last90Start)} – {formatShortDate(data.last90End)}
-                    </>
-                  )}
-                </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-normal text-muted-foreground">Industry Cash &amp; Liquid Debt</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            <div className="flex items-center gap-2">
-              {liveBlendPending ? (
-                <Skeleton className="h-9 w-20" />
+              </span>
+            }
+            // Delta badge stays anchored to the pure MTM series either way --
+            // there's no flow-adjusted equivalent of the prior-90-day
+            // comparison baseline, same precedent as the Live AUM stat.
+            badge={
+              data.asOfDate ? undefined : (
+                <AumDeltaBadge
+                  deltaCr={industryTotals.avgDeltaCr90d}
+                  deltaPct={
+                    showGoldSilver && industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr !== 0
+                      ? (industryTotals.total90dAvgAumCr + etfIndustryTotalCr) /
+                          (industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr) -
+                        1
+                      : industryTotals.avgDeltaPct90d
+                  }
+                />
+              )
+            }
+            detail={
+              data.asOfDate ? (
+                "Not available for historical dates"
               ) : (
-                <div className="text-3xl font-bold tabular-nums">
-                  {data.totalLiveAumCr !== 0 ? formatPct(data.industryCashDebtCr / data.totalLiveAumCr) : "—"}
+                <div className="space-y-1">
+                  <div>
+                    Previous 90d avg:{" "}
+                    {formatCr(
+                      showGoldSilver
+                        ? industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr
+                        : industryTotals.totalPrev90dAvgAumCr
+                    )}
+                    {data.prev90Start && data.prev90End && data.last90Start && data.last90End && (
+                      <>
+                        {" "}
+                        · {formatShortDate(data.prev90Start)} – {formatShortDate(data.prev90End)} vs{" "}
+                        {formatShortDate(data.last90Start)} – {formatShortDate(data.last90End)}
+                      </>
+                    )}
+                  </div>
+                  {showGoldSilver && (
+                    <div>
+                      The Gold/Silver portion is every AMC&apos;s latest disclosed quarterly AAUM (from the Gold &amp;
+                      Silver ETFs tab), added as a flat figure to both the current and previous 90-day equity averages
+                      — not itself a rolling 90-day figure, since ETFs have no daily AUM history to average.
+                    </div>
+                  )}
                 </div>
-              )}
-              <span className="rounded-full border px-2 py-0.5 text-xs font-medium text-muted-foreground">
+              )
+            }
+          />
+
+          <HeaderStat
+            label="Cash & Liquid Debt"
+            value={
+              liveBlendPending ? (
+                <Skeleton className="h-5 w-12" />
+              ) : (
+                <span className="text-base font-bold tabular-nums">
+                  {data.totalLiveAumCr !== 0 ? formatPct(data.industryCashDebtCr / data.totalLiveAumCr) : "—"}
+                </span>
+              )
+            }
+            badge={
+              <span className="rounded-full border px-1.5 py-px text-[11px] font-medium text-muted-foreground">
                 {formatCr(data.industryCashDebtCr)}
               </span>
-            </div>
-            <div className="text-xs text-muted-foreground">of Total Industry Equity Live AUM</div>
-          </CardContent>
-        </Card>
+            }
+            detail="Industry cash & liquid debt, as a share of Total Industry Equity Live AUM"
+          />
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-normal text-muted-foreground">Industry Equity AUM Daily Change</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            {liveBlendPending ? (
-              <>
-                <Skeleton className="h-9 w-24" />
-                <Skeleton className="h-4 w-56" />
-              </>
-            ) : industryTotals.oneDayChangePct !== null ? (
-              <>
-                <div className={`text-3xl font-bold tabular-nums ${oneDayChangeColorClass}`}>
+          <HeaderStat
+            label="Daily Change"
+            value={
+              liveBlendPending ? (
+                <Skeleton className="h-5 w-14" />
+              ) : industryTotals.oneDayChangePct !== null ? (
+                <span className={`text-base font-bold tabular-nums ${oneDayChangeColorClass}`}>
                   {formatPct(industryTotals.oneDayChangePct, { alwaysSign: true })}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {`${formatDeltaCr(industryTotals.oneDayChangeCr)} vs yesterday's close (${formatCr(industryTotals.totalPreviousDayLiveAumCr)})`}
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="text-3xl font-semibold tabular-nums text-muted-foreground">—</div>
-                <div className="text-xs text-muted-foreground">No prior-day data yet</div>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                </span>
+              ) : (
+                <span className="text-base font-semibold tabular-nums text-muted-foreground">—</span>
+              )
+            }
+            detail={
+              liveBlendPending
+                ? undefined
+                : industryTotals.oneDayChangePct !== null
+                  ? `Industry equity AUM: ${formatDeltaCr(industryTotals.oneDayChangeCr)} vs yesterday's close (${formatCr(industryTotals.totalPreviousDayLiveAumCr)})`
+                  : "No prior-day data yet"
+            }
+          />
+          {!data.asOfDate && (
+            <div className="flex items-center">
+              <button
+                type="button"
+                onClick={refreshLivePrices}
+                disabled={isRefreshing || isRefreshOnCooldown}
+                className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {refreshLabel}
+              </button>
+            </div>
+          )}
+        </div>
+      </HeaderStatsPortal>
       {!data.asOfDate && (
         <div className="flex flex-wrap items-start gap-2">
           <div className="min-w-0 flex-1 space-y-1">
@@ -889,14 +872,6 @@ export function AmcGrid({
               </details>
             )}
           </div>
-          <button
-            type="button"
-            onClick={refreshLivePrices}
-            disabled={isRefreshing || isRefreshOnCooldown}
-            className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {refreshLabel}
-          </button>
         </div>
       )}
       {data.dailyDataQualityAlert && (
