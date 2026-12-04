@@ -432,6 +432,30 @@
 .aa.is-nav-rail .aa-nav { padding: 12px 6px; }
 .aa.is-nav-rail .aa-nav-btn { justify-content: center; padding: 11px 0; }
 .aa.is-nav-rail .aa-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* AMC | SCORE | RTA: the sidebar's groups, three toggles side by side (as the
+   exchanges dashboard sets EXCHANGES | BROKERS | MTF). RTA is disabled until built. */
+.aa .aa-groups { display: flex; margin: 14px 10px 2px; border: 1px solid var(--pl-color-ink); }
+.aa .aa-group {
+  all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 0; text-align: center; cursor: pointer;
+  padding: 9px 4px; border-right: 1px solid var(--pl-color-ink); background: var(--pl-color-bg-card); color: var(--pl-color-ink);
+  font: 700 12px/1 var(--pl-font-condensed); letter-spacing: 0.08em;
+}
+.aa .aa-group:last-child { border-right: 0; }
+.aa .aa-group:hover:not(:disabled) { color: var(--pl-color-primary); }
+.aa .aa-group[aria-pressed="true"] { background: var(--pl-color-ink); color: var(--pl-on-dark); box-shadow: inset 0 -3px 0 var(--pl-color-primary); }
+.aa .aa-group:disabled { cursor: not-allowed; color: #a3a3a3; background: #f4f4f4; }
+.aa .aa-group:focus-visible { outline: 2px solid var(--pl-color-primary); outline-offset: 1px; }
+.aa .aa-group-soon { display: block; margin-top: 3px; font: 500 9px/1.2 var(--pl-font-condensed); letter-spacing: 0.06em; }
+/* Score's menu keeps the old site's three headings. */
+.aa .aa-nav-group { list-style: none; }
+.aa .aa-nav-group > ul { list-style: none; margin: 0; padding: 0; }
+.aa .aa-nav-heading { display: block; margin: 10px 12px 6px; font: 600 10px/1 var(--pl-font-condensed); letter-spacing: 0.14em; text-transform: uppercase; color: #9a9ca3; }
+.aa .aa-nav-group:first-child .aa-nav-heading { margin-top: 2px; }
+/* Folded rail: the groups stack as initials; headings hide. */
+.aa.is-nav-rail .aa-groups { flex-direction: column; margin: 10px 6px 2px; }
+.aa.is-nav-rail .aa-group { border-right: 0; border-bottom: 1px solid var(--pl-color-ink); padding: 8px 0; font-size: 10px; letter-spacing: 0.02em; }
+.aa.is-nav-rail .aa-group:last-child { border-bottom: 0; }
+.aa.is-nav-rail .aa-group-soon, .aa.is-nav-rail .aa-nav-heading { display: none; }
 .aa .aa-strip {
   display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 20px;
   border-bottom: 3px solid var(--pl-color-primary); background: var(--pl-color-bg-card);
@@ -476,18 +500,24 @@
 .aa .pl-col-val { width: 24%; }
 
 @media (max-width: 900px) {
-  .aa { grid-template-columns: 1fr; }
+  .aa { grid-template-columns: minmax(0, 1fr); }
   .aa .aa-side { border-right: 0; border-bottom: 1px solid var(--pl-color-border); }
   .aa .aa-nav { display: flex; overflow-x: auto; padding: 8px; gap: 4px; }
   .aa .aa-nav-btn { width: auto; white-space: nowrap; margin: 0; padding: 10px 12px; }
   /* The menu already folds into a scrolling strip here, so hiding it does nothing. */
   .aa .aa-collapse { display: none; }
-  .aa.is-nav-rail { grid-template-columns: 1fr; }
+  .aa.is-nav-rail { grid-template-columns: minmax(0, 1fr); }
   .aa.is-nav-rail .aa-brand { flex-direction: row; padding: 16px 18px; }
   .aa.is-nav-rail .aa-brand-text { display: block; }
   .aa.is-nav-rail .aa-nav { padding: 8px; }
   .aa.is-nav-rail .aa-nav-btn { padding: 10px 12px; }
   .aa.is-nav-rail .aa-nav-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; }
+  .aa .aa-groups, .aa.is-nav-rail .aa-groups { flex-direction: row; margin: 8px 8px 0; }
+  .aa.is-nav-rail .aa-group { border-bottom: 0; border-right: 1px solid var(--pl-color-ink); padding: 9px 4px; font-size: 12px; }
+  .aa.is-nav-rail .aa-group:last-child { border-right: 0; }
+  .aa .aa-nav-group { display: contents; }
+  .aa .aa-nav-group > ul { display: contents; }
+  .aa .aa-nav-heading { display: none; }
 }
 @media (max-width: 640px) {
   .aa .aa-strip, .aa .aa-title, .aa .aa-body { padding-left: 12px; padding-right: 12px; }

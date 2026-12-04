@@ -3,11 +3,12 @@
 import "./amc-analytics.css";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import useSWR from "swr";
+import dynamic from "next/dynamic";
 import { IBM_Plex_Sans, IBM_Plex_Sans_Condensed } from "next/font/google";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAmcStockCorrelations } from "@/hooks/use-amc-stock-correlations";
 import { useAmcAnalyticsInputs } from "@/hooks/use-amc-analytics-inputs";
-import { useLiveCorrelationEntries } from "@/hooks/use-amc-live-prices";
+import { useAmcLivePrices, useLiveCorrelationEntries } from "@/hooks/use-amc-live-prices";
 import { aumHistoryWindow, currentPriceOf } from "@/lib/amc-stock/fit-section-inputs";
 import { LISTED_AMC_TABS } from "@/lib/amc-stock/listed-amc-tabs";
 import { previousClose } from "@/lib/amc-stock/live-point";
@@ -23,6 +24,9 @@ import { AumPredictorSection, LivePredictorSection, RatioSection, RegressionSect
 import { SipScoreSection } from "./sip-score-section";
 import { IndustrySipView } from "./industry-sip-view";
 import { useIndustryMonthlyFlows } from "@/hooks/use-industry-monthly-flows";
+import { parseScorePath, SCORE_HOME, SCORE_PARAM, scoreHref, ScoreNavProvider } from "@/components/amc/score/score-nav";
+import { SCORE_NAV_GROUPS } from "@/components/amc/score/score-nav-items";
+import type { ScoreCmpPrices } from "@/components/amc/score/pages/valuations";
 import { monthKey, monthLabel } from "@/lib/aum/industry-sip";
 
 // The ledger design system's typefaces, loaded for this tab only (the
@@ -35,6 +39,11 @@ const plexCondensed = IBM_Plex_Sans_Condensed({
 });
 
 const AMC_TABS = LISTED_AMC_TABS;
+
+// AMC Score loads only when SCORE is opened: its Supabase client, pages and
+// styles stay out of this tab until then.
+const ScorePage = dynamic(() => import("@/components/amc/score/score-section").then((m) => m.ScorePage));
+const ScoreStrip = dynamic(() => import("@/components/amc/score/score-section").then((m) => m.ScoreStrip));
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -116,6 +125,26 @@ const SECTIONS: { key: AmcAnalyticsSection; label: string; icon: ReactNode }[] =
   },
 ];
 
+// AMC | SCORE | RTA: the sidebar's groups, side by side like the exchanges
+// dashboard's EXCHANGES | BROKERS | MTF. SCORE is AMC Score (tusk-amc-dashboard)
+// brought in whole; RTA comes later.
+type AnalyticsGroup = "amc" | "score";
+
+// PEG Ratio's CMP keys (old site) -> this app's listed-AMC slugs, so its
+// auto-fill uses our DHAN prices instead of Yahoo. The same four the old site
+// auto-filled: its SBI AMC row is "not listed" there (hard-coded share count,
+// no financials), so its CMP stays a blank, typed-in cell as before.
+const SCORE_CMP_SLUGS: Partial<Record<keyof ScoreCmpPrices, string>> = {
+  HDFC: "hdfc-mutual-fund",
+  ICICI: "icici-prudential-mutual-fund",
+  Nippon: "nippon-india-mutual-fund",
+  Aditya: "aditya-birla-sun-life-mutual-fund",
+};
+
+function scorePathFromUrl(): string | null {
+  return new URLSearchParams(window.location.search).get(SCORE_PARAM);
+}
+
 function defaultSelections(model: PeriodLedger): LedgerSelections {
   const d = model.defaults();
   const wq = {} as Record<LedgerWeekday, string[]>;
@@ -180,6 +209,31 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const fitControls = useFitControls(data?.defaults);
   // Section menu folds to a slim icon rail; opens every visit (user's choice).
   const [navCollapsed, setNavCollapsed] = useState(false);
+  const [group, setGroup] = useState<AnalyticsGroup>("amc");
+  const [scorePath, setScorePath] = useState(SCORE_HOME);
+
+  // A ?score=/amc/hdfc link opens SCORE on that page; Back/Forward follow it.
+  useEffect(() => {
+    const sync = () => {
+      const path = scorePathFromUrl();
+      setGroup(path ? "score" : "amc");
+      if (path) setScorePath(path);
+    };
+    // The address bar is only readable after mount.
+    sync();
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const goScore = (path: string) => {
+    setGroup("score");
+    setScorePath(path);
+    if (scorePathFromUrl() !== path) window.history.pushState(null, "", scoreHref(path));
+  };
+  const goAmc = () => {
+    setGroup("amc");
+    if (scorePathFromUrl() !== null) window.history.pushState(null, "", window.location.pathname);
+  };
+  const scoreRoute = parseScorePath(scorePath);
 
   // Same SWR key the Gold/Silver blend context already fetches, so no extra request.
   const { data: listed } = useSWR<{ amcs: { id: number; slug: string }[] }>("/api/listed-amcs", fetchJson, { revalidateOnFocus: false });
@@ -236,6 +290,23 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const tradingSymbol = data?.amcs.find((a) => a.slug === slug)?.tradingSymbol;
   const lastDate = model?.months.length ? data?.amcs.find((a) => a.slug === slug)?.aumHistory.at(-1)?.date : undefined;
   const active = SECTIONS.find((s) => s.key === section)!;
+  // PEG Ratio's CMP: today's DHAN price when there is one, else the last stored
+  // close. Offered only once today's prices have answered (or failed), so the
+  // page fills once from one consistent snapshot with a matching label.
+  const { data: livePriceData, error: livePriceError } = useAmcLivePrices();
+  const livePricesSettled = livePriceData !== undefined || livePriceError !== undefined;
+  const scoreCmp = useMemo(() => {
+    if (!data || !livePricesSettled) return { prices: undefined, source: null };
+    const prices: ScoreCmpPrices = {};
+    let anyToday = false;
+    for (const [k, slug] of Object.entries(SCORE_CMP_SLUGS) as [keyof ScoreCmpPrices, string][]) {
+      const todays = livePoints.get(slug)?.priceInr;
+      if (todays !== undefined) anyToday = true;
+      prices[k] = currentPriceOf(data.amcs.find((a) => a.slug === slug), todays);
+    }
+    const source = anyToday ? (livePrices?.marketOpen ? "DHAN (live)" : "DHAN (today's close)") : "DHAN (last close)";
+    return { prices, source };
+  }, [data, livePricesSettled, livePoints, livePrices?.marketOpen]);
 
   return (
     <div className={`aa ${plexSans.variable} ${plexCondensed.variable}${navCollapsed ? " is-nav-rail" : ""}`}>
@@ -246,7 +317,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
           </span>
           <div className="aa-brand-text">
             <span className="aa-brand-title">AMC ANALYTICS</span>
-            <span className="aa-brand-sub">EQUITY AUM INTELLIGENCE</span>
+            <span className="aa-brand-sub">{group === "score" ? "AMC SCORE · BENCHMARKING" : "EQUITY AUM INTELLIGENCE"}</span>
           </div>
           <button
             type="button"
@@ -262,6 +333,18 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             </svg>
           </button>
         </div>
+        <div className="aa-groups" role="group" aria-label="Analytics group">
+          <button type="button" className="aa-group" aria-pressed={group === "amc"} onClick={goAmc} title="AMC">
+            AMC
+          </button>
+          <button type="button" className="aa-group" aria-pressed={group === "score"} onClick={() => goScore(group === "score" ? scorePath : SCORE_HOME)} title="Score">
+            SCORE
+          </button>
+          <button type="button" className="aa-group" disabled title="RTA: coming later">
+            RTA<span className="aa-group-soon">LATER</span>
+          </button>
+        </div>
+        {group === "amc" ? (
         <nav aria-label="AMC Analytics sections">
           <ul className="aa-nav">
             {SECTIONS.map((s) => (
@@ -280,11 +363,40 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             ))}
           </ul>
         </nav>
+        ) : (
+          <nav aria-label="AMC Score pages">
+            <ul className="aa-nav">
+              {SCORE_NAV_GROUPS.map((g) => (
+                <li key={g.heading} className="aa-nav-group">
+                  <span className="aa-nav-heading">{g.heading}</span>
+                  <ul>
+                    {g.items.map((it) => (
+                      <li key={it.path}>
+                        <button
+                          type="button"
+                          className="aa-nav-btn"
+                          aria-current={it.match.includes(scoreRoute.page) ? "page" : undefined}
+                          title={navCollapsed ? it.label : undefined}
+                          onClick={() => goScore(it.path)}
+                        >
+                          <it.icon strokeWidth={1.6} />
+                          <span className="aa-nav-label">{it.label}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
       </aside>
 
       <div className="aa-main">
         <div className="aa-strip">
-          {isIndustry ? (
+          {group === "score" ? (
+            <ScoreStrip />
+          ) : isIndustry ? (
             <>
               <span className="aa-strip-label">Latest industry SIP</span>
               {latestFlow && (
@@ -315,6 +427,16 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             </>
           )}
         </div>
+        {group === "score" && (
+          <div className="aa-body">
+            <ScoreNavProvider value={{ path: scorePath, go: goScore }}>
+              <ScorePage route={scoreRoute} routeKey={scorePath} cmp={scoreCmp} />
+            </ScoreNavProvider>
+          </div>
+        )}
+        {/* Hidden, not unmounted, while SCORE is open: the AMC sections keep
+            whatever was typed or toggled in them. */}
+        <div hidden={group === "score"}>
         <h2 className="aa-title">{active.label}</h2>
         <div className="aa-body">
           {error ? (
@@ -424,6 +546,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
               )}
             </div>
           )}
+        </div>
         </div>
       </div>
     </div>
