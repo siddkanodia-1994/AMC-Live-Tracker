@@ -902,7 +902,7 @@ export function AmcGrid({
           }
         }}
       >
-        <div className="rounded-xl border bg-card p-3 shadow-sm">
+        <div className="light-scope rounded-xl border bg-card p-3 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-2.5">
             <TabsList variant="line">
               <TabsTrigger value="amc-analytics" className="after:bg-[var(--toolbar-accent)]">

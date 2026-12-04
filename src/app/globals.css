@@ -123,6 +123,33 @@
   --toolbar-accent-soft: oklch(0.68 0.06 200 / 12%);
 }
 
+/* Keeps a block in its light-mode look while the rest of the page is dark:
+   re-declares the :root values it reads (the main tab bar card uses it). */
+.dark .light-scope {
+  color-scheme: light;
+  --background: #adb5bd;
+  --foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --toolbar-accent: oklch(0.42 0.05 200);
+  --toolbar-accent-soft: oklch(0.94 0.02 200);
+  color: var(--foreground);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
