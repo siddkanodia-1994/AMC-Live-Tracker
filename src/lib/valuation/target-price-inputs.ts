@@ -19,6 +19,8 @@ import {
   type ValuationSdLevels,
   type ValuationSdLevelsByAmc,
   type ValuationWeights,
+  type ValuationWeightsByAmc,
+  weightsForAmc,
 } from "./valuation-settings";
 
 export interface ValuationSettings {
@@ -35,8 +37,10 @@ export interface ValuationSettings {
   /** Each AMC's typed AUM (₹ Cr) for the Custom choice. */
   ratioCustomAum: Record<string, number>;
   bestFitCustomAum: Record<string, number>;
-  /** The Average's weight (%) per method, shared like the rest. */
+  /** The Average's weight (%) per method: the shared default ... */
   weights: ValuationWeights;
+  /** ... and the AMCs that have their own (slug → weights). */
+  weightsByAmc: ValuationWeightsByAmc;
   /** Where Bear / Base / Bull sit in SDs: the shared default for every SD-based method ... */
   sdLevels: ValuationSdLevels;
   /** ... and the AMCs that have their own (slug → levels). */
@@ -66,6 +70,7 @@ export function resolveValuationSettings(defaults: StockCorrelationDefaults | un
     ratioCustomAum,
     bestFitCustomAum: ratioCustomAum,
     weights: local.weights ?? defaults?.valuationWeights ?? DEFAULT_VALUATION_WEIGHTS,
+    weightsByAmc: local.weightsByAmc ?? defaults?.valuationWeightsByAmc ?? {},
     sdLevels: local.sdLevels ?? defaults?.valuationSdLevels ?? DEFAULT_VALUATION_SD_LEVELS,
     sdLevelsByAmc: local.sdLevelsByAmc ?? defaults?.valuationSdLevelsByAmc ?? {},
     bestFitBasis: local.bestFitBasis ?? defaults?.valuationBestFitBasis ?? DEFAULT_BEST_FIT_BASIS,
@@ -137,6 +142,6 @@ export function buildTargetPriceInputs({
     bandAllFrom: fitHistoryWindow(entry)?.from ?? null,
     sdLevels: sdLevelsForAmc(settings.sdLevels, settings.sdLevelsByAmc, entry.slug),
     cmpInr,
-    weights: settings.weights,
+    weights: weightsForAmc(settings.weights, settings.weightsByAmc, entry.slug),
   };
 }

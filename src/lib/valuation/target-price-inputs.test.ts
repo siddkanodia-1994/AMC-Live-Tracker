@@ -46,6 +46,7 @@ describe("resolveValuationSettings", () => {
       ratioCustomAum: {},
       bestFitCustomAum: {},
       weights: DEFAULT_VALUATION_WEIGHTS,
+      weightsByAmc: {},
       sdLevels: DEFAULT_VALUATION_SD_LEVELS,
       sdLevelsByAmc: {},
       bestFitBasis: DEFAULT_BEST_FIT_BASIS,
@@ -143,5 +144,23 @@ describe("SD levels per AMC", () => {
     expect(hdfc.sdLevels).toEqual({ base: -1, spread: 1 });
     const other = buildTargetPriceInputs({ entry: { ...ENTRY, slug: "sbi-mutual-fund" } as never, defaults, settings, manual: {} as never, valuationPoints: [], cmpInr: 110 });
     expect(other.sdLevels).toEqual({ base: 0, spread: 1 });
+  });
+});
+
+describe("Weights per AMC", () => {
+  it("an AMC with its own weights uses them; the others follow the default", () => {
+    const own = { ratio: 20, bestFit: 0, pe: 70, mcapSales: 10 };
+    const defaults = { ...(SAVED as object), valuationWeightsByAmc: { "hdfc-mutual-fund": own } } as unknown as StockCorrelationDefaults;
+    const settings = resolveValuationSettings(defaults);
+    expect(settings.weightsByAmc).toEqual({ "hdfc-mutual-fund": own });
+    const hdfc = buildTargetPriceInputs({ entry: ENTRY, defaults, settings, manual: {} as never, valuationPoints: [], cmpInr: 110 });
+    expect(hdfc.weights).toEqual(own);
+    const other = buildTargetPriceInputs({ entry: { ...ENTRY, slug: "sbi-mutual-fund" } as never, defaults, settings, manual: {} as never, valuationPoints: [], cmpInr: 110 });
+    expect(other.weights).toEqual(SAVED.valuationWeights);
+  });
+  it("unsaved picks win over the saved map, and older saved rows have none", () => {
+    expect(resolveValuationSettings(SAVED).weightsByAmc).toEqual({});
+    const picked = { "sbi-mutual-fund": { ratio: 50, bestFit: 0, pe: 50, mcapSales: 0 } };
+    expect(resolveValuationSettings(SAVED, { weightsByAmc: picked }).weightsByAmc).toBe(picked);
   });
 });

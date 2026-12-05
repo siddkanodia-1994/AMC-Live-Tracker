@@ -152,6 +152,17 @@ describe("computeTargetPrices", () => {
     }
   });
 
+  it("a −2 SD Base puts Bear / Base / Bull at −3 / −2 / −1 SD on every method", () => {
+    const mean = computeTargetPrices(inputs({ sdLevels: { base: 0, spread: 1 } }));
+    const low = computeTargetPrices(inputs({ sdLevels: { base: -2, spread: 1 } }));
+    // Ratio is linear in the SD level: −1 SD here is the default's Bear, and the steps are equal.
+    expect(low.methods.ratio.bull).toBeCloseTo(mean.methods.ratio.bear!, 6);
+    const step = mean.methods.ratio.base! - mean.methods.ratio.bear!;
+    expect(low.methods.ratio.bull! - low.methods.ratio.base!).toBeCloseTo(step, 6);
+    expect(low.methods.ratio.base! - low.methods.ratio.bear!).toBeCloseTo(step, 6);
+    expect(low.sdLevels).toEqual({ base: -2, spread: 1 });
+  });
+
   it("Best fit model: a level that would take the price to 0 or below is blank and drops out of the Average", () => {
     // 40% per SD at Bear −3.5 SD: 1 − 1.4 < 0.
     const t = computeTargetPrices(inputs({ bestFitSdPct: 40, sdLevels: { base: -1.5, spread: 2 } }));
