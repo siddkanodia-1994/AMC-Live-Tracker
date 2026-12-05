@@ -23,6 +23,18 @@ function kb(bytes: number | null): string {
   return bytes == null || !Number.isFinite(bytes) ? "–" : `${Math.round(bytes / 1024)} KB`;
 }
 
+function updatedLabel(iso: string): string {
+  return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
+
+/** The PDF as base64, for the JSON upload. */
+async function base64Of(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
 function weekLabel(date: string): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
@@ -32,6 +44,7 @@ function weekLabel(date: string): string {
 // may take up to its 60 s maxDuration. The signal also covers reading the body.
 const FILE_TIMEOUT_MS = 30_000;
 const GENERATE_TIMEOUT_MS = 70_000;
+const PUBLISH_TIMEOUT_MS = 70_000;
 
 function errorMessage(err: unknown, what: string, ms: number, fallback: string): string {
   const name = (err as { name?: unknown } | null)?.name;
@@ -54,6 +67,8 @@ export function WeeklyReportsPanel({ secret }: { secret: string }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ id: number; label: string; html: string } | null>(null);
   const [asOf, setAsOf] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [published, setPublished] = useState<string | null>(null);
   const frameRef = useRef<HTMLIFrameElement>(null);
 
   const refresh = useCallback(async () => {
@@ -105,6 +120,47 @@ export function WeeklyReportsPanel({ secret }: { secret: string }) {
     }
   }
 
+  /**
+   * "Publish a checked report": the week's figures.json, commentary.json and
+   * PDF from the reports folder. The server re-runs the publish gate (pass
+   * stamp, number check, figures vs production) and renders the HTML itself.
+   */
+  async function publish() {
+    const pick = (re: RegExp) => files.find((f) => re.test(f.name));
+    const figures = pick(/figures.*\.json$/i);
+    const commentary = pick(/commentary.*\.json$/i);
+    const pdf = pick(/\.pdf$/i);
+    setError(null);
+    setPublished(null);
+    if (!figures || !commentary) {
+      setError("Pick the week's figures.json and commentary.json (and its PDF) from AMC Weekly Reports / <date>.");
+      return;
+    }
+    setBusy("publish");
+    try {
+      const body = JSON.stringify({
+        figures: JSON.parse(await figures.text()),
+        commentary: JSON.parse(await commentary.text()),
+        pdfBase64: pdf ? await base64Of(pdf) : null,
+      });
+      const res = await adminFetch("/api/admin/weekly-reports/publish", secret, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        signal: AbortSignal.timeout(PUBLISH_TIMEOUT_MS),
+      });
+      const out = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(out?.error ?? "Failed to publish the report");
+      setPublished(`Published the report for the week ending ${weekLabel(out.weekEnding)}${pdf ? "" : " (no PDF picked)"}.`);
+      setFiles([]);
+      await refresh();
+    } catch (err) {
+      setError(err instanceof SyntaxError ? "One of the JSON files couldn't be read." : errorMessage(err, "The publish", PUBLISH_TIMEOUT_MS, "Failed to publish the report"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function download(row: WeeklyReportRow) {
     setBusy(`pdf-${row.id}`);
     setError(null);
@@ -141,6 +197,24 @@ export function WeeklyReportsPanel({ secret }: { secret: string }) {
           </Button>
           <span className="text-xs text-muted-foreground">Live figures, tables and charts (blank date = latest); the commentary comes with the Saturday run.</span>
         </div>
+        <div className="flex flex-wrap items-center gap-2 rounded-md border border-dashed p-2">
+          <span className="text-sm font-medium">Publish a checked report</span>
+          <Input
+            type="file"
+            multiple
+            accept=".json,.pdf,application/json,application/pdf"
+            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
+            className="h-8 w-72"
+            aria-label="The week's figures.json, commentary.json and PDF"
+          />
+          <Button size="sm" disabled={busy !== null || files.length === 0} onClick={publish}>
+            {busy === "publish" ? "Publishing…" : "Publish"}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            Pick figures.json, commentary.json and the PDF from AMC Weekly Reports / &lt;date&gt;. The server re-checks them against live data and the number check, renders the report and replaces that week&apos;s row.
+          </span>
+        </div>
+        {published && <p className="text-sm text-emerald-600 dark:text-emerald-400">{published}</p>}
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         {!loading && rows.length === 0 && !error && <p className="text-sm text-muted-foreground">No weekly report yet (runs Saturdays 09:00 IST).</p>}
         {rows.length > 0 && (
@@ -162,7 +236,7 @@ export function WeeklyReportsPanel({ secret }: { secret: string }) {
                       )}
                     </td>
                     <td className="py-1.5 pr-3 text-xs text-muted-foreground whitespace-nowrap">
-                      {kb(r.htmlBytes)} · PDF {kb(r.pdfBytes)}
+                      {kb(r.htmlBytes)} · PDF {kb(r.pdfBytes)} · updated {updatedLabel(r.updatedAt)}
                     </td>
                     <td className="py-1.5 text-right whitespace-nowrap">
                       <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => open(r)}>
