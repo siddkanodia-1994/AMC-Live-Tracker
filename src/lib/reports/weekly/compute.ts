@@ -20,6 +20,7 @@ import { computeBands, VALUATION_BAND_DEFAULT_RANGE } from "../../valuation/band
 import { computeRatioLadder, RATIO_LADDER_SDS } from "../../valuation/ratio-ladder";
 import { computeTargetPrices, SCENARIO_KEYS, type ValuationMethodKey } from "../../valuation/target-price";
 import { buildTargetPriceInputs, resolveValuationSettings } from "../../valuation/target-price-inputs";
+import { sdLevelsForAmc, weightsForAmc } from "../../valuation/valuation-settings";
 import { estimateFor, manualForTargetYear } from "../../valuation/target-year";
 import { nextWeekCalendar } from "./next-week";
 import type { AmcWeekly, Bands, RawReportInputs, WeeklyReportData, Win } from "./types";
@@ -392,7 +393,17 @@ export function buildWeeklyReportData(raw: RawReportInputs, requestedAsOf: strin
         peSd: finite(peBands?.sd),
         peZ: finite(peBands?.zScore),
       },
-      targets: { methods, average: bands(table.average), upside: bands(table.upside.average), noPat },
+      targets: {
+        methods,
+        average: bands(table.average),
+        upside: bands(table.upside.average),
+        noPat,
+        // The same per-AMC levels and weights buildTargetPriceInputs used, so the report can label them.
+        sdLevels: sdLevelsForAmc(settings.sdLevels, settings.sdLevelsByAmc, tab.slug),
+        weights: weightsForAmc(settings.weights, settings.weightsByAmc, tab.slug),
+        ownSdLevels: settings.sdLevelsByAmc[tab.slug] != null,
+        ownWeights: settings.weightsByAmc[tab.slug] != null,
+      },
     });
 
     if (last && last.date !== asOf) warnings.push(`${tab.tab}: last close is ${last.date}, not ${asOf}`);
