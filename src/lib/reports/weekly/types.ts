@@ -140,6 +140,13 @@ export interface AmcWeekly {
     upside: Bands;
     /** No PAT estimate saved: PE and Mcap/Sales drop out. */
     noPat: boolean;
+    /** This AMC's own Bear / Base / Bull SD levels (its saved levels, else the shared default). Absent in older figures. */
+    sdLevels?: ValuationSdLevels;
+    /** This AMC's own method weights (its saved weights, else the shared default). Absent in older figures. */
+    weights?: ValuationWeights;
+    /** True when the AMC has its own saved SD levels / weights rather than the shared default. */
+    ownSdLevels?: boolean;
+    ownWeights?: boolean;
   };
 }
 
