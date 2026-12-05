@@ -22,11 +22,13 @@ import {
   parseBestFitBasis,
   sanitizeBestFitSdPctByAmc,
   sanitizeSdLevelsByAmc,
+  sanitizeWeightsByAmc,
   type BestFitBasis,
   type BestFitSdPctByAmc,
   type ValuationSdLevels,
   type ValuationSdLevelsByAmc,
   type ValuationWeights,
+  type ValuationWeightsByAmc,
 } from "../valuation/valuation-settings";
 
 const SETTINGS_KEY = "stock_correlation_defaults";
@@ -80,6 +82,9 @@ export interface StockCorrelationDefaults {
   // The Target Price Average's weight (%) per method. Older saved rows lack
   // it (35 / 10 / 50 / 5).
   valuationWeights: ValuationWeights;
+  // AMCs whose weights differ from that default (slug → weights); the rest
+  // follow it. Older saved rows have none ({}).
+  valuationWeightsByAmc: ValuationWeightsByAmc;
   // Where the Target Price Bear / Base / Bull sit in SDs (one setting for
   // every SD-based method). Older saved rows lack it (Mean, ±1 SD).
   valuationSdLevels: ValuationSdLevels;
@@ -124,6 +129,7 @@ const FALLBACK_DEFAULTS: StockCorrelationDefaults = {
   valuationRatioCustomAum: {},
   bestFitCustomAum: {},
   valuationWeights: DEFAULT_VALUATION_WEIGHTS,
+  valuationWeightsByAmc: {},
   valuationSdLevels: DEFAULT_VALUATION_SD_LEVELS,
   valuationSdLevelsByAmc: {},
   valuationBestFitBasis: DEFAULT_BEST_FIT_BASIS,
@@ -201,6 +207,7 @@ export async function getStockCorrelationDefaults(): Promise<StockCorrelationDef
       valuationRatioCustomAum: sanitizeAumInputs(parsed.valuationRatioCustomAum) ?? {},
       bestFitCustomAum: sanitizeAumInputs(parsed.bestFitCustomAum) ?? {},
       valuationWeights: isValuationWeights(parsed.valuationWeights) ? parsed.valuationWeights : FALLBACK_DEFAULTS.valuationWeights,
+      valuationWeightsByAmc: sanitizeWeightsByAmc(parsed.valuationWeightsByAmc, LISTED_AMC_SLUGS) ?? {},
       valuationSdLevels: isValuationSdLevels(parsed.valuationSdLevels) ? parsed.valuationSdLevels : FALLBACK_DEFAULTS.valuationSdLevels,
       valuationSdLevelsByAmc: sanitizeSdLevelsByAmc(parsed.valuationSdLevelsByAmc, LISTED_AMC_SLUGS) ?? {},
       valuationBestFitBasis: parseBestFitBasis(parsed.valuationBestFitBasis) ?? FALLBACK_DEFAULTS.valuationBestFitBasis,

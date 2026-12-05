@@ -415,6 +415,7 @@ export function buildWeeklyReportData(raw: RawReportInputs, requestedAsOf: strin
     sourceComputedAt: raw.correlations.computedAt ?? null,
     targetFy: raw.targetFy,
     weights: settings.weights,
+    weightsByAmc: settings.weightsByAmc,
     sdLevels: settings.sdLevels,
     sdLevelsByAmc: settings.sdLevelsByAmc,
     fitView,

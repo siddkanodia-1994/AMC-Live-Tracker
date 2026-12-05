@@ -56,3 +56,27 @@ describe("SD levels by AMC (storage)", () => {
     expect(sdLevelsForAmc(d, {}, "sbi-mutual-fund")).toBe(d);
   });
 });
+
+import { sanitizeWeightsByAmc, weightsForAmc, weightsText } from "./valuation-settings";
+
+describe("Weights by AMC (storage)", () => {
+  it("keeps listed AMCs with valid weights only; a bad map is rejected", () => {
+    const w = { ratio: 30, bestFit: 15, pe: 50, mcapSales: 5 };
+    expect(
+      sanitizeWeightsByAmc(
+        { "hdfc-mutual-fund": { ...w, extra: 1 }, "unknown-amc": w, "sbi-mutual-fund": { ...w, pe: 101 } },
+        SLUGS
+      )
+    ).toEqual({ "hdfc-mutual-fund": w });
+    expect(sanitizeWeightsByAmc({ "sbi-mutual-fund": { ...w, ratio: 12.5 } }, SLUGS)).toEqual({});
+    expect(sanitizeWeightsByAmc(undefined, SLUGS)).toEqual({});
+    expect(sanitizeWeightsByAmc("x", SLUGS)).toBeNull();
+  });
+  it("falls back to the default for an AMC without its own", () => {
+    const d = { ratio: 35, bestFit: 10, pe: 50, mcapSales: 5 };
+    const own = { ratio: 0, bestFit: 0, pe: 100, mcapSales: 0 };
+    expect(weightsForAmc(d, { "hdfc-mutual-fund": own }, "hdfc-mutual-fund")).toBe(own);
+    expect(weightsForAmc(d, {}, "sbi-mutual-fund")).toBe(d);
+    expect(weightsText(d)).toBe("35 / 10 / 50 / 5");
+  });
+});

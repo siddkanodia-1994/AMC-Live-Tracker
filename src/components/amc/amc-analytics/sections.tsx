@@ -66,6 +66,7 @@ import {
   VALUATION_WEIGHT_OPTIONS,
   type ValuationSdLevels,
   type ValuationWeights,
+  weightsText,
 } from "@/lib/valuation/valuation-settings";
 
 // The AMC Analytics tab's per-AMC sections beyond the AUM Summary ledger.
@@ -1372,6 +1373,23 @@ export function ValuationModelSection({
       delete rest[slug];
       return { ...s, sdLevelsByAmc: rest };
     });
+  // Weights: likewise this AMC's own (if set) or the shared default, with their own switch (2026-12-05).
+  const [wScope, setWScope] = useState<"amc" | "all">("amc");
+  const ownWeights = settings.weightsByAmc[slug] ?? null;
+  const shownWeights = wScope === "amc" ? (ownWeights ?? settings.weights) : settings.weights;
+  const wOwnList = LISTED_AMC_TABS.flatMap((t) => (settings.weightsByAmc[t.slug] ? [[t.tab, settings.weightsByAmc[t.slug]] as const] : []));
+  const setWeight = (key: keyof ValuationWeights, v: number) =>
+    setLocal((s) =>
+      wScope === "amc"
+        ? { ...s, weightsByAmc: { ...settings.weightsByAmc, [slug]: { ...shownWeights, [key]: v } } }
+        : { ...s, weights: { ...settings.weights, [key]: v } }
+    );
+  const clearOwnWeights = () =>
+    setLocal((s) => {
+      const rest = { ...settings.weightsByAmc };
+      delete rest[slug];
+      return { ...s, weightsByAmc: rest };
+    });
   const sheetForSlug = inputs && inputs.slug === slug ? inputs : undefined;
   const { data: targetFyData, mutate: mutateTargetFy } = useValuationTargetFy();
   const targetFy = targetFyData?.fiscalYear ?? null;
@@ -1472,6 +1490,7 @@ export function ValuationModelSection({
           valuationRatioCustomAum: customToSave(settings.ratioCustomAum, settings.ratioTodayDays, table?.ratioAumCr),
           bestFitCustomAum: customToSave(settings.bestFitCustomAum, settings.bestFitAumDays, table?.bestFitAumCr),
           valuationWeights: settings.weights,
+          valuationWeightsByAmc: settings.weightsByAmc,
           valuationSdLevels: settings.sdLevels,
           valuationSdLevelsByAmc: settings.sdLevelsByAmc,
           valuationBestFitBasis: settings.bestFitBasis,
@@ -1634,9 +1653,9 @@ export function ValuationModelSection({
                     </th>
                     <td className="tp-wcol">
                       <WeightSelect
-                        value={settings.weights[key]}
-                        label={`${METHOD_NAMES[key]} weight`}
-                        onChange={(v) => setLocal((s) => ({ ...s, weights: { ...settings.weights, [key]: v } }))}
+                        value={shownWeights[key]}
+                        label={`${METHOD_NAMES[key]} weight${wScope === "amc" ? ` (${amcShort})` : " (all AMCs default)"}`}
+                        onChange={(v) => setWeight(key, v)}
                       />
                     </td>
                     {SCENARIO_KEYS.map((k) => (
@@ -1656,11 +1675,11 @@ export function ValuationModelSection({
                           ]}
                         />
                       </InfoTip>
-                      {weightsRescaled(table, settings.weights) && <span className="tp-tag">rescaled to 100%</span>}
+                      {weightsRescaled(table, ownWeights ?? settings.weights) && <span className="tp-tag">rescaled to 100%</span>}
                     </span>
                   </th>
                   <td className="tp-wcol">
-                    <WeightTotal weights={settings.weights} />
+                    <WeightTotal weights={shownWeights} />
                   </td>
                   {SCENARIO_KEYS.map((k) => (
                     <PriceCell key={k} price={table.average[k]} upside={table.upside.average[k]} />
@@ -1720,6 +1739,54 @@ export function ValuationModelSection({
                 </InfoTip>
                 {sdScope === "amc" && ownSdLevels && (
                   <button type="button" className="rounded-md border px-2 py-0.5 text-xs" onClick={clearOwnSdLevels}>
+                    Back to default
+                  </button>
+                )}
+              </div>
+
+              <p className="tp-grp">Weights</p>
+              <SetRow
+                label="Apply to"
+                note="Whether a change to the Weight column sets this AMC's own weights, or the default that every AMC without its own weights follows."
+              >
+                <div className="vm-seg" role="group" aria-label="Weights apply to">
+                  {(
+                    [
+                      ["amc", amcShort],
+                      ["all", "All AMCs (default)"],
+                    ] as const
+                  ).map(([v, l]) => (
+                    <button key={v} type="button" aria-pressed={wScope === v} onClick={() => setWScope(v)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </SetRow>
+              <div className="tp-note">
+                <span>
+                  {wScope === "amc"
+                    ? ownWeights
+                      ? `${amcShort}: own weights · default ${weightsText(settings.weights)}`
+                      : `${amcShort} follows the default, ${weightsText(settings.weights)}`
+                    : ownWeights
+                      ? `Editing the default; ${amcShort}'s prices use its own weights, ${weightsText(ownWeights)}`
+                      : `The default for every AMC without its own weights`}
+                </span>
+                <InfoTip label="Weights">
+                  <p>
+                    Ratio / Best fit / PE / Mcap-Sales, in %.{" "}
+                    {wScope === "amc"
+                      ? ownWeights
+                        ? `${amcShort} has its own weights (${weightsText(ownWeights)}); the default is ${weightsText(settings.weights)}. `
+                        : `${amcShort} follows the default (${weightsText(settings.weights)}); changing a weight here gives it its own. `
+                      : `The default for every AMC without its own weights${
+                          wOwnList.length ? `; own weights: ${wOwnList.map(([n, w]) => `${n} ${weightsText(w)}`).join(", ")}` : ""
+                        }. `}
+                    Saved for everyone with Save as default.
+                  </p>
+                </InfoTip>
+                {wScope === "amc" && ownWeights && (
+                  <button type="button" className="rounded-md border px-2 py-0.5 text-xs" onClick={clearOwnWeights}>
                     Back to default
                   </button>
                 )}

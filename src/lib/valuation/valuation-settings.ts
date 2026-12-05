@@ -171,6 +171,34 @@ export function sanitizeSdLevelsByAmc(value: unknown, slugs: ReadonlySet<string>
   return out;
 }
 
+/**
+ * Each AMC's own Target Price weights (slug → weights), set when an AMC
+ * should weigh the methods differently from the shared default; an AMC
+ * without an entry follows the default (the user's choice, 2026-12-05).
+ * Unknown slugs and bad weights are dropped.
+ */
+export type ValuationWeightsByAmc = Record<string, ValuationWeights>;
+
+export function sanitizeWeightsByAmc(value: unknown, slugs: ReadonlySet<string>): ValuationWeightsByAmc | null {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const out: ValuationWeightsByAmc = {};
+  for (const [slug, w] of Object.entries(value as Record<string, unknown>)) {
+    if (slugs.has(slug) && isValuationWeights(w)) out[slug] = { ratio: w.ratio, bestFit: w.bestFit, pe: w.pe, mcapSales: w.mcapSales };
+  }
+  return out;
+}
+
+/** An AMC's weights: its own if set, else the shared default. */
+export function weightsForAmc(defaultWeights: ValuationWeights, byAmc: ValuationWeightsByAmc | undefined, slug: string): ValuationWeights {
+  return byAmc?.[slug] ?? defaultWeights;
+}
+
+/** "35 / 10 / 50 / 5" (Ratio / Best fit / PE / Mcap-Sales). */
+export function weightsText(w: ValuationWeights): string {
+  return `${w.ratio} / ${w.bestFit} / ${w.pe} / ${w.mcapSales}`;
+}
+
 /** An AMC's SD levels: its own if set, else the shared default. */
 export function sdLevelsForAmc(defaultLevels: ValuationSdLevels, byAmc: ValuationSdLevelsByAmc | undefined, slug: string): ValuationSdLevels {
   return byAmc?.[slug] ?? defaultLevels;

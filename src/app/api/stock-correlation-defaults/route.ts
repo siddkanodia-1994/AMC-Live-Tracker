@@ -20,6 +20,7 @@ import {
   parseBestFitBasis,
   sanitizeBestFitSdPctByAmc,
   sanitizeSdLevelsByAmc,
+  sanitizeWeightsByAmc,
   MIN_VALUATION_AVG_DAYS,
   VALUATION_AUM_DAYS_OPTIONS,
 } from "@/lib/valuation/valuation-settings";
@@ -142,6 +143,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "valuationWeights must give ratio, bestFit, pe and mcapSales each a whole % from 0 to 100" }, { status: 400 });
   }
 
+  // Per-AMC weights; kept as stored when omitted, rejected (not trimmed) when any entry is bad.
+  let valuationWeightsByAmc = stored.valuationWeightsByAmc;
+  if (body?.valuationWeightsByAmc !== undefined) {
+    const map = sanitizeWeightsByAmc(body.valuationWeightsByAmc, LISTED_AMC_SLUGS);
+    if (map === null || Object.keys(map).length !== Object.keys(body.valuationWeightsByAmc ?? {}).length) {
+      return NextResponse.json({ error: "valuationWeightsByAmc must map listed AMC slugs to ratio, bestFit, pe and mcapSales weights (whole % from 0 to 100)" }, { status: 400 });
+    }
+    valuationWeightsByAmc = map;
+  }
   // Where Bear / Base / Bull sit in SDs; kept as stored when omitted.
   const valuationSdLevels = body?.valuationSdLevels ?? stored.valuationSdLevels;
   // Per-AMC SD levels; kept as stored when omitted, rejected (not trimmed) when any entry is bad.
@@ -195,6 +205,7 @@ export async function POST(request: Request) {
     ...customMaps,
     valuationWeights,
     valuationSdLevels,
+    valuationWeightsByAmc,
     valuationSdLevelsByAmc,
     valuationBestFitBasis,
     valuationBestFitSdPctByAmc,

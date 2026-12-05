@@ -151,6 +151,8 @@ export interface WeeklyReportData {
   sourceComputedAt: string | null;
   targetFy: number;
   weights: ValuationWeights;
+  /** AMCs with their own weights (slug → weights); the rest use weights. Absent in older figures. */
+  weightsByAmc?: Record<string, ValuationWeights>;
   /** Where the targets' Bear / Base / Bull sit in SDs (the Valuation Model's saved setting; absent in older figures = Mean ±1 SD). */
   sdLevels?: ValuationSdLevels;
   /** AMCs with their own SD levels (slug → levels); the rest use sdLevels. */
