@@ -40,6 +40,11 @@ describe("SD levels by AMC (storage)", () => {
     expect(sanitizeSdLevelsByAmc(undefined, SLUGS)).toEqual({});
     expect(sanitizeSdLevelsByAmc([1], SLUGS)).toBeNull();
   });
+  it("keeps a −2 SD Base, the lowest option", () => {
+    expect(sanitizeSdLevelsByAmc({ "hdfc-mutual-fund": { base: -2, spread: 1 }, "sbi-mutual-fund": { base: -2.5, spread: 1 } }, SLUGS)).toEqual({
+      "hdfc-mutual-fund": { base: -2, spread: 1 },
+    });
+  });
   it("falls back to the default for an AMC without its own", () => {
     const d = { base: 0, spread: 1 };
     expect(sdLevelsForAmc(d, { "hdfc-mutual-fund": { base: -0.5, spread: 1 } }, "hdfc-mutual-fund")).toEqual({ base: -0.5, spread: 1 });

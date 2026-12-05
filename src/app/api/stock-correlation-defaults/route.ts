@@ -169,7 +169,7 @@ export async function POST(request: Request) {
     valuationBestFitSdPctByAmc = map;
   }
   if (!isValuationSdLevels(valuationSdLevels)) {
-    return NextResponse.json({ error: "valuationSdLevels must be { base: 1, 0.5, 0, -0.5, -1 or -1.5; spread: 0.5, 1, 1.5 or 2 }" }, { status: 400 });
+    return NextResponse.json({ error: "valuationSdLevels must be { base: 1, 0.5, 0, -0.5, -1, -1.5 or -2; spread: 0.5, 1, 1.5 or 2 }" }, { status: 400 });
   }
 
   // AMC Analytics' Ratio / Regression view; kept as stored when omitted.
