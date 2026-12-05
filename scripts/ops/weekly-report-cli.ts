@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -11,6 +10,7 @@ import { weeklyReportFileBase } from "../../src/lib/reports/weekly/file-name";
 import { renderWeeklyReportHtml } from "../../src/lib/reports/weekly/render";
 import type { RawReportInputs, WeeklyCommentary, WeeklyReportData } from "../../src/lib/reports/weekly/types";
 import { verifyCommentary } from "../../src/lib/reports/weekly/verify";
+import { checkedProblem, contentHash, figuresKey } from "../../src/lib/reports/weekly/check";
 
 // agent-cli's `report` subcommands: the Saturday AMC Weekly Update.
 //
@@ -96,16 +96,6 @@ async function computeFigures(requested: string): Promise<{ data: WeeklyReportDa
   return { data, problems: figureProblems(data) };
 }
 
-/** The figures without their run timestamps, for comparing two runs. */
-function figuresKey(data: WeeklyReportData): string {
-  return JSON.stringify({ ...data, generatedAt: null, sourceComputedAt: null });
-}
-
-/** What a "pass" stamp vouches for: these exact figures and this exact commentary text. */
-function contentHash(data: WeeklyReportData, commentary: WeeklyCommentary): string {
-  return createHash("sha256").update(figuresKey(data)).update("\n").update(JSON.stringify({ ...commentary, check: null })).digest("hex");
-}
-
 export async function reportFigures(dateArg?: string) {
   const requested = dateArg ?? getIstDateString();
   if (!DATE_RE.test(requested)) throw new Error("date must be YYYY-MM-DD");
@@ -161,16 +151,6 @@ function renderFiles(dir: string, asOf: string, data: WeeklyReportData, commenta
   return { html, pdf };
 }
 
-/** A pass stamp that still matches the figures and text it was given, with a clean number check. */
-function checkedProblem(data: WeeklyReportData, commentary: WeeklyCommentary | null): string | null {
-  if (!commentary) return "no commentary";
-  if (commentary.check?.verdict !== "pass") return "the commentary has not passed the number check";
-  if (commentary.check.hash !== contentHash(data, commentary)) return "the figures or commentary changed after the check was stamped";
-  const { summary } = verifyCommentary(data, commentary);
-  if (summary.unmatched > 0 || summary.badRefs > 0) return `${summary.unmatched} unmatched numbers, ${summary.badRefs} bad refs`;
-  return null;
-}
-
 export async function reportRender(dateArg?: string) {
   const { asOf, dir } = resolveFolder(dateArg);
   const data = readJson<WeeklyReportData>(join(dir, "figures.json"));
@@ -183,7 +163,8 @@ export async function reportRender(dateArg?: string) {
   if (!problem) {
     const out = join(OUT_DIR, asOf);
     mkdirSync(out, { recursive: true });
-    copied = [html, pdf].map((f) => {
+    // figures.json and commentary.json go too, so /admin's "Publish a checked report" can take the whole folder.
+    copied = [html, pdf, join(dir, "figures.json"), join(dir, "commentary.json")].map((f) => {
       const to = join(out, f.slice(dir.length + 1));
       copyFileSync(f, to);
       return to;
