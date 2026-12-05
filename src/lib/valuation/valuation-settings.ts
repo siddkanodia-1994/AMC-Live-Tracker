@@ -83,7 +83,7 @@ export interface ValuationSdLevels {
 }
 
 export const DEFAULT_VALUATION_SD_LEVELS: ValuationSdLevels = { base: 0, spread: 1 };
-export const SD_BASE_OPTIONS = [1, 0.5, 0, -0.5, -1, -1.5, -2] as const;
+export const SD_BASE_OPTIONS = [2, 1.5, 1, 0.5, 0, -0.5, -1, -1.5, -2] as const;
 export const SD_SPREAD_OPTIONS = [0.5, 1, 1.5, 2] as const;
 
 export function isValuationSdLevels(value: unknown): value is ValuationSdLevels {
