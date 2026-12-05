@@ -323,11 +323,11 @@ export function renderWeeklyReportHtml(data: WeeklyReportData, commentary: Weekl
     const T = a.targets;
     const rows = M.map(([k, l]) => {
       const m = T.methods[k];
-      return `<td class="m">${l} <span class="d">(${m.share == null ? "–" : `${Math.round(m.share * 100)}%`})</span></td><td class="num">${rs(m.bear)}</td><td class="num">${rs(m.base)}</td><td class="num">${rs(m.bull)}</td>${cp(m.upside)}`;
+      return `<td class="m">${l} <span class="d">(${m.share == null ? "–" : `${Math.round(m.share * 100)}%`})</span></td><td class="num">${rs(m.bear)}</td><td class="num">${rs(m.base)}</td><td class="num">${rs(m.bull)}</td><td class="num up ${tone(m.upside)}">${pct(m.upside)}</td>`;
     });
     const sd = amcSdLevels(data, a);
     const w = amcWeights(data, a);
-    rows.push(`<td class="m"><b>Target (weighted)</b></td><td class="num"><b>${rs(T.average.bear)}</b></td><td class="num"><b>${rs(T.average.base)}</b></td><td class="num"><b>${rs(T.average.bull)}</b></td>${cp(T.upside.base)}`);
+    rows.push(`<td class="m"><b>Target (weighted)</b></td><td class="num"><b>${rs(T.average.bear)}</b></td><td class="num"><b>${rs(T.average.base)}</b></td><td class="num"><b>${rs(T.average.bull)}</b></td><td class="num ${tone(T.upside.base)}"><b>${pct(T.upside.base)}</b></td>`);
     // Each AMC's own SD levels (and own weights, when it has them) under its name.
     const nameNote = `<div class="sdl"><span class="sdk">SD</span> ${sdLevelsShort(sd.levels)}${sd.own ? "" : ` <span class="d">(default)</span>`}</div>${w.own ? `<div class="sdl"><span class="sdk">Wts</span> own</div>` : ""}`;
     return rows
@@ -359,7 +359,7 @@ header{background:var(--navy);color:#fff;padding:20px 24px;border-radius:3px}hea
 h3{font-size:14px;color:var(--navy);margin:16px 0 4px}
 h2{font-size:18px;color:var(--navy);border-bottom:2px solid var(--rule);padding-bottom:5px;margin:26px 0 10px}
 table{width:100%;border-collapse:collapse;font-size:12.3px;margin:6px 0}th{background:var(--navy);color:#fff;font-weight:600;padding:6px 7px;text-align:left}th.num,td.num{text-align:right;white-space:nowrap}
-td{padding:5px 7px;border-bottom:1px solid #e5e8ee}tr.tot td{font-weight:700;background:#f3f5f8}tr.tgt td{background:#f3f6fa}td.co{vertical-align:middle;background:#fff}.sdl{margin-top:6px;font-size:11px;color:#1f2d4a;white-space:nowrap}.sdk{display:inline-block;min-width:24px;font-size:9.5px;font-weight:700;letter-spacing:.3px;color:#fff;background:#5b6b86;border-radius:3px;padding:0 4px;margin-right:3px;text-align:center}td.mean{font-weight:700}
+td{padding:5px 7px;border-bottom:1px solid #e5e8ee}tr.tot td{font-weight:700;background:#f3f5f8}tr.tgt td{background:#f3f6fa}td.co{vertical-align:middle;background:#fff}td.up{font-weight:400}.sdl{margin-top:6px;font-size:11px;color:#1f2d4a;white-space:nowrap}.sdk{display:inline-block;min-width:24px;font-size:9.5px;font-weight:700;letter-spacing:.3px;color:#fff;background:#5b6b86;border-radius:3px;padding:0 4px;margin-right:3px;text-align:center}td.mean{font-weight:700}
 .pos{color:var(--pos);font-weight:600}.neg{color:var(--neg);font-weight:600}.d{color:var(--muted);font-size:11px;font-weight:400}.amc{font-weight:700;white-space:nowrap}tr.tot td:first-child{white-space:nowrap}.muted{color:var(--muted);font-weight:400;font-size:11.5px}
 .statline{font-size:12px;color:var(--muted);margin:10px 0 0}.statline b{color:var(--ink)}
 .cap{font-style:italic;color:var(--muted);font-size:11.3px;margin:4px 0 8px}ul.b{padding-left:18px;margin:6px 0}ul.b li{margin:0 0 6px}
