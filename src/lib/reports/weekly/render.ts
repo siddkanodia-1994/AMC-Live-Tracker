@@ -219,8 +219,6 @@ export function sdLevelsShort(levels: ValuationSdLevels): string {
 export interface RenderOptions {
   /** Built from /admin's "Generate report now": live figures, no commentary, with any blocking problems listed. */
   onDemand?: { problems: string[] };
-  /** Where section 9 shows each AMC's SD levels: under the AMC name (default) or under the weighted Bear / Base / Bull. */
-  sdLabels?: "name" | "cells";
 }
 
 export function renderWeeklyReportHtml(data: WeeklyReportData, commentary: WeeklyCommentary | null, opts: RenderOptions = {}): string {
@@ -329,13 +327,9 @@ export function renderWeeklyReportHtml(data: WeeklyReportData, commentary: Weekl
     });
     const sd = amcSdLevels(data, a);
     const w = amcWeights(data, a);
-    const k = sdLevelOffsets(sd.levels);
-    const inCells = opts.sdLabels === "cells";
-    const sdTag = (v: number) => (inCells ? `<div class="sdc">${sdLevelText(v)}</div>` : "");
-    rows.push(`<td class="m"><b>Target (weighted)</b></td><td class="num"><b>${rs(T.average.bear)}</b>${sdTag(k.bear)}</td><td class="num"><b>${rs(T.average.base)}</b>${sdTag(k.base)}</td><td class="num"><b>${rs(T.average.bull)}</b>${sdTag(k.bull)}</td>${cp(T.upside.base)}`);
-    const nameNote = inCells
-      ? w.own ? `<div class="sdl">Own weights</div>` : ""
-      : `<div class="sdl"><span class="sdk">SD</span> ${sdLevelsShort(sd.levels)}${sd.own ? "" : ` <span class="d">(default)</span>`}</div>${w.own ? `<div class="sdl"><span class="sdk">Wts</span> own</div>` : ""}`;
+    rows.push(`<td class="m"><b>Target (weighted)</b></td><td class="num"><b>${rs(T.average.bear)}</b></td><td class="num"><b>${rs(T.average.base)}</b></td><td class="num"><b>${rs(T.average.bull)}</b></td>${cp(T.upside.base)}`);
+    // Each AMC's own SD levels (and own weights, when it has them) under its name.
+    const nameNote = `<div class="sdl"><span class="sdk">SD</span> ${sdLevelsShort(sd.levels)}${sd.own ? "" : ` <span class="d">(default)</span>`}</div>${w.own ? `<div class="sdl"><span class="sdk">Wts</span> own</div>` : ""}`;
     return rows
       .map(
         (r, i) =>
@@ -365,7 +359,7 @@ header{background:var(--navy);color:#fff;padding:20px 24px;border-radius:3px}hea
 h3{font-size:14px;color:var(--navy);margin:16px 0 4px}
 h2{font-size:18px;color:var(--navy);border-bottom:2px solid var(--rule);padding-bottom:5px;margin:26px 0 10px}
 table{width:100%;border-collapse:collapse;font-size:12.3px;margin:6px 0}th{background:var(--navy);color:#fff;font-weight:600;padding:6px 7px;text-align:left}th.num,td.num{text-align:right;white-space:nowrap}
-td{padding:5px 7px;border-bottom:1px solid #e5e8ee}tr.tot td{font-weight:700;background:#f3f5f8}tr.tgt td{background:#f3f6fa}td.co{vertical-align:middle;background:#fff}.sdl{margin-top:6px;font-size:11px;color:#1f2d4a;white-space:nowrap}.sdk{display:inline-block;min-width:24px;font-size:9.5px;font-weight:700;letter-spacing:.3px;color:#fff;background:#5b6b86;border-radius:3px;padding:0 4px;margin-right:3px;text-align:center}.sdc{font-size:10px;color:var(--muted);font-weight:600}td.mean{font-weight:700}
+td{padding:5px 7px;border-bottom:1px solid #e5e8ee}tr.tot td{font-weight:700;background:#f3f5f8}tr.tgt td{background:#f3f6fa}td.co{vertical-align:middle;background:#fff}.sdl{margin-top:6px;font-size:11px;color:#1f2d4a;white-space:nowrap}.sdk{display:inline-block;min-width:24px;font-size:9.5px;font-weight:700;letter-spacing:.3px;color:#fff;background:#5b6b86;border-radius:3px;padding:0 4px;margin-right:3px;text-align:center}td.mean{font-weight:700}
 .pos{color:var(--pos);font-weight:600}.neg{color:var(--neg);font-weight:600}.d{color:var(--muted);font-size:11px;font-weight:400}.amc{font-weight:700;white-space:nowrap}tr.tot td:first-child{white-space:nowrap}.muted{color:var(--muted);font-weight:400;font-size:11.5px}
 .statline{font-size:12px;color:var(--muted);margin:10px 0 0}.statline b{color:var(--ink)}
 .cap{font-style:italic;color:var(--muted);font-size:11.3px;margin:4px 0 8px}ul.b{padding-left:18px;margin:6px 0}ul.b li{margin:0 0 6px}
@@ -443,7 +437,7 @@ ${section(commentary, "earnings")}
 
 <h2>9. Share prices vs targets</h2>
 <div class="tw"><table class="tall"><thead><tr><th>AMC</th><th class="num">Price ${dd(data.asOf)}</th><th class="num">Week</th><th class="num">Since ${qsDate ? dd(qsDate) : "quarter start"}</th><th>Method (weight)</th><th class="num">Bear</th><th class="num">Base</th><th class="num">Bull</th><th class="num">Base vs price</th></tr></thead><tbody>${t8}</tbody></table></div>
-<div class="cap">The Valuation Model's Target Price table on ${fy}: saved weights (Ratio ${data.weights.ratio} / Best fit ${data.weights.bestFit} / PE ${data.weights.pe} / Mcap-Sales ${data.weights.mcapSales}${ownWeightsText(data)}) rescaled over the methods with a price, shown in brackets; Bear / Base / Bull at each AMC's own SD levels, ${opts.sdLabels === "cells" ? "shown under its weighted target" : "shown under its name"} (default ${sdLevelsText(data.sdLevels ?? DEFAULT_VALUATION_SD_LEVELS)}), applied to all four methods (Ratio, the PE / Mcap-Sales bands where no multiple is typed, and Best fit: its regression line at today's AUM × (1 + SD level × the SD of Share price ÷ Best fit, or a saved typed SD % for that AMC), or on Model SD the Regression tab's Share price ÷ Model bands). AMCs sorted by Base vs price; those without a ${fy} PAT estimate last.${noPat.length ? ` ${escapeHtml(noPat.join(", "))}: no ${fy} PAT estimate saved, so PE and Mcap/Sales drop out.` : ""}</div>
+<div class="cap">The Valuation Model's Target Price table on ${fy}: saved weights (Ratio ${data.weights.ratio} / Best fit ${data.weights.bestFit} / PE ${data.weights.pe} / Mcap-Sales ${data.weights.mcapSales}${ownWeightsText(data)}) rescaled over the methods with a price, shown in brackets; Bear / Base / Bull at each AMC's own SD levels, shown under its name (default ${sdLevelsText(data.sdLevels ?? DEFAULT_VALUATION_SD_LEVELS)}), applied to all four methods (Ratio, the PE / Mcap-Sales bands where no multiple is typed, and Best fit: its regression line at today's AUM × (1 + SD level × the SD of Share price ÷ Best fit, or a saved typed SD % for that AMC), or on Model SD the Regression tab's Share price ÷ Model bands). AMCs sorted by Base vs price; those without a ${fy} PAT estimate last.${noPat.length ? ` ${escapeHtml(noPat.join(", "))}: no ${fy} PAT estimate saved, so PE and Mcap/Sales drop out.` : ""}</div>
 <div class="fig"><div class="rbs">${byUpside.map(rangeBar).join("")}</div>
 <div class="cap">Bear–Bull range of the weighted target, Base marked; dashed line = latest close.</div></div>
 ${section(commentary, "targets")}
