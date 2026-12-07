@@ -33,6 +33,7 @@ import {
   clampAvgDays,
   dailyCorrelation,
   DEFAULT_AVG_DAYS,
+  growthOverPe,
   MAX_AVG_DAYS,
   MIN_AVG_DAYS,
   MIN_CORRELATION_DAYS,
@@ -524,6 +525,129 @@ function AumMainChart({
   );
 }
 
+// Growth ÷ PE (2026-12-07, the user's third chart, under the PE chart):
+// the trend chart's growth (industry SIP YoY, or the AMC's AUM YoY) in %
+// points over the AMC's PE, on the PE line's own dates and averaging, with
+// Mean ±1 / ±2 SD of the points shown.
+const GPE_COLOR = "#be185d";
+function GrowthPeChart({
+  title,
+  what,
+  rows,
+  daily,
+  failed,
+  loading,
+}: {
+  title: string;
+  what: string;
+  rows: DatedValue[];
+  daily: boolean;
+  failed: boolean;
+  loading: boolean;
+}) {
+  const values = rows.map((r) => r.value);
+  const stats = meanSd(values);
+  const current = values.at(-1) ?? null;
+  const z = stats && current !== null && stats.sd > 0 ? (current - stats.mean) / stats.sd : null;
+  const scale = niceScale([...values, ...(stats ? BANDS.map((b) => stats.mean + b.k * stats.sd) : [])]);
+  const data = rows.map((r) => ({ key: r.date, v: r.value }));
+  const ticks = useMemo(() => {
+    if (!daily) return undefined;
+    const firsts: string[] = [];
+    let last = "";
+    for (const r of rows) {
+      const m = r.date.slice(0, 7);
+      if (m !== last) firsts.push(r.date);
+      last = m;
+    }
+    return firsts;
+  }, [daily, rows]);
+  const fmt = (v: number) => v.toFixed(2);
+  return (
+    <div className="is-ov" aria-label={title}>
+      <div className="is-ov-head">
+        <b style={{ color: GPE_COLOR }}>
+          <span className="is-sw" style={{ background: GPE_COLOR }} />
+          {title}
+        </b>
+        <span>{what} · bands: Mean ±1 / ±2 SD of the {daily ? "days" : "months"} shown</span>
+        {failed ? (
+          <span>Couldn&apos;t load the PE data</span>
+        ) : loading ? (
+          <span>Loading…</span>
+        ) : (
+          stats &&
+          current !== null && (
+            <span>
+              Mean {fmt(stats.mean)} · Current <strong>{fmt(current)}</strong>
+              {z !== null && (
+                <>
+                  {" "}
+                  ·{" "}
+                  <span className={z >= 0 ? "is-z-pos" : "is-z-neg"}>
+                    Z-score {z >= 0 ? "+" : ""}
+                    {z.toFixed(2)}σ
+                  </span>
+                </>
+              )}{" "}
+              · {stats.n} {daily ? "days" : "months"}
+            </span>
+          )
+        )}
+      </div>
+      <div className="is-ov-chart">
+        {data.length === 0 ? (
+          <p className="aa-note">{failed || loading ? "" : "No overlap of growth and PE in this range."}</p>
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={data}
+              margin={{ top: 8, right: 48, left: 8, bottom: 4 }}
+              syncId={daily ? AUM_SYNC_ID : SYNC_ID}
+              syncMethod={daily ? "value" : "index"}
+            >
+              <CartesianGrid stroke="#eef0f3" vertical={false} />
+              <XAxis
+                dataKey="key"
+                ticks={ticks}
+                tickFormatter={daily ? dayLabel : monthShortLabel}
+                tick={{ fontSize: 11, fill: "#686b72" }}
+                minTickGap={daily ? 40 : 24}
+              />
+              <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={fmt} tick={{ fontSize: 11, fill: "#686b72" }} width={48} />
+              <Tooltip
+                content={(p) => (
+                  <LevelsTooltip
+                    active={p.active}
+                    payload={p.payload}
+                    label={p.label}
+                    title={title}
+                    valueName="Ratio"
+                    when={(key) => (daily ? dayText(key) : monthLabel(key))}
+                    fmt={fmt}
+                    stats={stats}
+                  />
+                )}
+              />
+              {stats &&
+                BANDS.map((b) => (
+                  <ReferenceLine
+                    key={b.key}
+                    y={stats.mean + b.k * stats.sd}
+                    stroke={b.color}
+                    strokeDasharray={b.k === 0 ? undefined : "4 4"}
+                    label={{ value: b.label, position: "right", fontSize: 10, fill: b.color }}
+                  />
+                ))}
+              <Line type="monotone" dataKey="v" stroke={GPE_COLOR} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+            </LineChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function TrendPanel({
   points,
   latest,
@@ -562,7 +686,9 @@ function TrendPanel({
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
   const avgDays = useMemo(() => clampAvgDays(Number(avgText)), [avgText]);
   const anyShown = COMPARE_KEYS.some((k) => shown[k]);
-  const { data: valuation, error: valuationError } = useAmcValuation(amc && shown.pe ? amc.slug : null);
+  // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
+  const [gpeOn, setGpeOn] = useState(true);
+  const { data: valuation, error: valuationError } = useAmcValuation(amc && (shown.pe || gpeOn) ? amc.slug : null);
   const full = useMemo(() => buildSeries(points), [points]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
   const { series, capped } = useMemo(() => {
@@ -674,7 +800,7 @@ function TrendPanel({
         aumOnlyAveraging: amc.aumOnlyAveraging,
       });
     }
-    if (shown.pe && valuation) {
+    if ((shown.pe || gpeOn) && valuation) {
       out.pe = peDailySeries(
         withLiveValuationPoint(valuation.points, entry.stockPriceSeries.at(-1), entry.stockPriceSeries),
         lookbackStart
@@ -688,7 +814,27 @@ function TrendPanel({
       }
     }
     return out;
-  }, [amc, shown, builtRange, lookbackStart, valuation, aumYoy, avgDays, aumLineView]);
+  }, [amc, shown, gpeOn, builtRange, lookbackStart, valuation, aumYoy, avgDays, aumLineView]);
+  // Growth ÷ PE on the PE line's own dates: AUM YoY day by day, or the SIP
+  // YoY drawn at each month (so a lead / lag carries through) against that
+  // month's average PE (Monthly) or each day's PE (Daily).
+  const gpeDaily = aumOn || lineView === "daily";
+  const gpeRows = useMemo(() => {
+    const pe = lines.pe;
+    if (!gpeOn || !pe) return null;
+    if (aumOn) {
+      const g = new Map((aumYoy ?? []).map((r) => [r.date, r.value]));
+      return growthOverPe(pe, (d) => g.get(d));
+    }
+    const sipAt = new Map(plotted.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const])));
+    if (lineView === "daily") return growthOverPe(pe, (d) => sipAt.get(d.slice(0, 7)));
+    const peMonthly = completeMonthlyAverages(pe, runningMonth);
+    const monthRows = months.flatMap((m) => {
+      const v = peMonthly.get(m);
+      return v === undefined ? [] : [{ date: m, value: v }];
+    });
+    return growthOverPe(monthRows, (m) => sipAt.get(m));
+  }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months]);
   const overlayKeys = COMPARE_KEYS;
 
   return (
@@ -767,8 +913,18 @@ function TrendPanel({
               {OVERLAY_LABEL[k]}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={gpeOn}
+            disabled={!amc}
+            onClick={() => setGpeOn((v) => !v)}
+            title={amc ? `Show ${aumOn ? "AUM" : "SIP"} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
+          >
+            <span className="is-sw" style={{ background: GPE_COLOR }} />
+            Growth ÷ PE
+          </button>
         </span>
-        {aumOn && overlayKeys.some((k) => shown[k]) && (
+        {aumOn && (overlayKeys.some((k) => shown[k]) || gpeOn) && (
           <Segment
             label="PE and Ratio lines"
             options={[
@@ -779,7 +935,7 @@ function TrendPanel({
             onChange={setAumLineView}
           />
         )}
-        {anyShown && !aumOn && (
+        {(anyShown || gpeOn) && !aumOn && (
           <Segment
             label="AMC lines"
             options={[
@@ -943,6 +1099,20 @@ function TrendPanel({
             lineAvgDays={aumLineView === "avg" ? avgDays : null}
           />
         ))}
+      {amc && gpeOn && (
+        <GrowthPeChart
+          title={`${aumOn ? "AUM YoY" : "Industry SIP YoY"} ÷ PE · ${amc.name}`}
+          what={
+            aumOn
+              ? `${amc.name} AUM YoY (${avgDays}D avg, % points) ÷ TTM PE (${aumLineView === "avg" ? `${avgDays}-trading-day average` : "each day's value"}), daily`
+              : `Industry SIP YoY (% points${sipShift !== 0 ? `, ${sipShiftText(sipShift)}` : ""}) ÷ ${amc.name} TTM PE (${lineView === "daily" ? "each day's value, daily" : "month averages"})`
+          }
+          rows={gpeRows ?? []}
+          daily={gpeDaily}
+          failed={Boolean(valuationError) && !valuation}
+          loading={!valuation && !valuationError}
+        />
+      )}
     </section>
   );
 }

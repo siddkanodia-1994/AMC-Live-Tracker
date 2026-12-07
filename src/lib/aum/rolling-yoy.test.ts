@@ -3,6 +3,7 @@ import {
   addDays,
   clampAvgDays,
   dailyCorrelation,
+  growthOverPe,
   rollingAverage,
   rollingYoy,
   yearEarlier,
@@ -84,5 +85,20 @@ describe("dailyCorrelation", () => {
   });
   it("needs enough overlap", () => {
     expect(dailyCorrelation(series("2024-01-01", 10, (i) => i), series("2024-01-01", 10, (i) => i))).toBeNull();
+  });
+});
+
+describe("growthOverPe", () => {
+  it("divides growth in % points by PE and skips gaps", () => {
+    const pe = [
+      { date: "2024-01-01", value: 40 },
+      { date: "2024-01-02", value: 0 },
+      { date: "2024-01-03", value: 50 },
+    ];
+    const g = new Map([
+      ["2024-01-01", 0.2],
+      ["2024-01-02", 0.1],
+    ]);
+    expect(growthOverPe(pe, (d) => g.get(d))).toEqual([{ date: "2024-01-01", value: 0.5 }]);
   });
 });

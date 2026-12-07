@@ -118,3 +118,15 @@ export function dailyCorrelation(a: readonly DatedValue[], b: readonly DatedValu
   const r = pearson(xs, ys);
   return r === null ? null : { r, r2: r * r, n: xs.length };
 }
+
+/**
+ * Growth ÷ PE (2026-12-07, the user's third chart): growth in percentage
+ * points (0.126 → 12.6) over PE, for each dated PE value whose growth
+ * `growthAt` finds. PE ≤ 0 is left out.
+ */
+export function growthOverPe(pe: readonly DatedValue[], growthAt: (date: string) => number | null | undefined): DatedValue[] {
+  return pe.flatMap((p) => {
+    const g = growthAt(p.date);
+    return g === null || g === undefined || !(p.value > 0) ? [] : [{ date: p.date, value: (g * 100) / p.value }];
+  });
+}
