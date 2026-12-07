@@ -31,6 +31,14 @@
 // are fetched from DHAN (same source as backfill-index-levels.ts's
 // gap-fill). A dry run only holds them in memory; --apply stores them.
 //
+// Nippon: from Apr-2022 to Feb-2025 AMFI's Mid Cap list carries "Nippon India
+// Growth Mid Cap Fund" twice (found 2026-12 alongside the Score dashboard's
+// repair), so every Nippon anchor in that span -- the new ones here and the
+// existing Dec-2022..Feb-2025 ones -- is overstated by that fund's AUM
+// (~Rs 12k-35k Cr, ~12%). Nippon's anchors are corrected for the whole span
+// and its daily rows recomputed through 2025-03-31 (Mar-2025 onward is clean).
+// No other of the 8 AMCs has a duplicated equity row.
+//
 // Default is a DRY RUN: reads only, prints FY23 before/after per AMC and
 // writes nothing. Pass --apply to upsert the anchors and the daily rows.
 //
@@ -59,11 +67,49 @@ const ANCHORS: Record<string, number[]> = {
   "aditya-birla-sun-life-mutual-fund": [90551, 89137, 89146, 85308, 93149, 96065, 93132, 96298, 98156, 92425],
   "icici-prudential-mutual-fund": [125082, 123848, 123824, 120449, 142632, 146341, 144257, 151859, 156021, 152275],
   "sbi-mutual-fund": [132359, 131990, 129572, 126264, 138632, 145587, 145042, 151429, 154754, 151287],
-  "nippon-india-mutual-fund": [102926, 102901, 98913, 95820, 105740, 115058, 114816, 118772, 122106, 117294],
+  "nippon-india-mutual-fund": [90911, 90727, 87284, 84552, 93291, 101832, 101575, 105262, 108245, 103884],
   "uti-mutual-fund": [64690, 64064, 62014, 59740, 66228, 71843, 70417, 72033, 72484, 67556],
   "canara-robeco-mutual-fund": [33807, 34245, 35769, 35233, 39467, 41806, 42623, 45021, 46367, 45703],
   "motilal-oswal-mutual-fund": [17391, 17294, 16711, 15840, 17228, 18018, 18036, 18568, 18552, 17349],
 };
+
+// Existing Nippon anchors: [value in the DB today (duplicate included), corrected].
+// A row is only rewritten when it still holds the first value, so re-running is safe.
+const NIPPON_SLUG = "nippon-india-mutual-fund";
+const NIPPON_MAX_DATE = "2025-03-31";
+const NIPPON_FIX: Record<string, [number, number]> = {
+  "2022-12": [120053, 106451],
+  "2023-01": [118712, 105220],
+  "2023-03": [118887, 105467],
+  "2023-04": [125000, 110864],
+  "2023-05": [132863, 117698],
+  "2023-06": [142270, 125917],
+  "2023-07": [151376, 134026],
+  "2023-08": [157234, 138891],
+  "2023-09": [161900, 142673],
+  "2023-10": [160935, 141853],
+  "2023-11": [176363, 154983],
+  "2023-12": [191206, 167723],
+  "2024-01": [198964, 174598],
+  "2024-02": [202815, 178334],
+  "2024-03": [206141, 181361],
+  "2024-04": [222321, 195499],
+  "2024-05": [229215, 201284],
+  "2024-06": [250492, 219669],
+  "2024-07": [267224, 234253],
+  "2024-08": [272852, 239149],
+  "2024-09": [284457, 249248],
+  "2024-10": [276187, 242265],
+  "2024-11": [280162, 245585],
+  "2024-12": [282080, 246802],
+  "2025-01": [267403, 234370],
+  "2025-02": [247213, 216937],
+};
+
+function windowAverage(points: { date: string; value: number }[], from: string, to: string): number | null {
+  const rows = points.filter((p) => p.date >= from && p.date <= to && !LEDGER_SPECIAL_SESSIONS.has(p.date));
+  return rows.length ? rows.reduce((s, p) => s + p.value, 0) / rows.length : null;
+}
 
 function fyAverage(points: { date: string; value: number }[]): { avg: number | null; days: number; first: string | null; last: string | null } {
   const rows = points.filter((p) => p.date >= MIN_DATE && p.date <= MAX_DATE && !LEDGER_SPECIAL_SESSIONS.has(p.date));
@@ -119,15 +165,24 @@ async function main() {
     const added: HistoricalAumAnchorInput[] = MONTHS.map((m, i) => ({ reportMonth: m, monthEndDate: monthEnd.get(m)!, exitAumCr: values[i] }));
     const existing = await db.select().from(amcHistoricalAumAnchor).where(eq(amcHistoricalAumAnchor.amcId, amc.amcId));
     const oldFeb = existing.find((a) => a.reportMonth === "2023-02");
-    const merged: HistoricalAumAnchorInput[] = [
-      ...existing.filter((a) => !MONTHS.includes(a.reportMonth as (typeof MONTHS)[number])),
-      ...added,
-    ];
+    const fixes: HistoricalAumAnchorInput[] = [];
+    if (slug === NIPPON_SLUG) {
+      for (const a of existing) {
+        const fix = NIPPON_FIX[a.reportMonth];
+        if (!fix) continue;
+        const now = Number(a.exitAumCr);
+        if (Math.abs(now - fix[0]) < 1) fixes.push({ reportMonth: a.reportMonth, monthEndDate: a.monthEndDate, exitAumCr: fix[1] });
+        else if (Math.abs(now - fix[1]) >= 1) console.log(`  WARNING: Nippon ${a.reportMonth} anchor is ${now}, expected ${fix[0]} (or ${fix[1]} if already fixed) -- left as is`);
+      }
+    }
+    const replaced = new Set([...MONTHS, ...fixes.map((f) => f.reportMonth)]);
+    const merged: HistoricalAumAnchorInput[] = [...existing.filter((a) => !replaced.has(a.reportMonth)), ...added, ...fixes];
+    const maxDate = slug === NIPPON_SLUG ? NIPPON_MAX_DATE : MAX_DATE;
 
     const preview = await computeHistoricalAumEstimates(amc.amcId, {
       ignorePriceFloor: true,
       minDate: MIN_DATE,
-      maxDate: MAX_DATE,
+      maxDate,
       anchorsOverride: merged,
       dryRun: true,
       extraNiftyLevels: marchCloses,
@@ -140,17 +195,25 @@ async function main() {
     // The window's last row must land on the (unchanged) Mar-2023 anchor and
     // join the existing series on 1 Apr 2023 without a step.
     const lastNew = preview.rows[preview.rows.length - 1];
-    const nextExisting = history.find((p) => p.date > MAX_DATE);
+    const nextExisting = history.find((p) => p.date > maxDate);
 
     console.log(`\n${amc.name} (${slug})`);
     console.log(`  Feb-2023 anchor: ${fmt(oldFeb ? Number(oldFeb.exitAumCr) : null)} → ${fmt(values[values.length - 1])}`);
     console.log(`  FY23 before: ${fmt(before.avg)} over ${before.days} days (${before.first ?? "—"}..${before.last ?? "—"})`);
     console.log(`  FY23 after:  ${fmt(after.avg)} over ${after.days} days (${after.first ?? "—"}..${after.last ?? "—"})`);
     console.log(`  join: ${lastNew?.snapshotDate}=${fmt(lastNew?.estimatedAumCr ?? null)} → ${nextExisting?.date}=${fmt(nextExisting?.liveAumCr ?? null)}`);
+    if (slug === NIPPON_SLUG) {
+      const histPts = history.map((p) => ({ date: p.date, value: p.liveAumCr }));
+      const newPts = [...histPts.filter((p) => p.date > maxDate), ...preview.rows.map((r) => ({ date: r.snapshotDate, value: r.estimatedAumCr }))];
+      for (const [fy, from, to] of [["FY24", "2023-04-01", "2024-03-31"], ["FY25", "2024-04-01", "2025-03-31"]] as const) {
+        console.log(`  ${fy}: ${fmt(windowAverage(histPts, from, to))} → ${fmt(windowAverage(newPts, from, to))}`);
+      }
+      console.log(`  existing anchors corrected: ${fixes.length}`);
+    }
     for (const w of preview.warnings) console.log(`  WARNING: ${w}`);
 
     if (APPLY) {
-      for (const a of added) {
+      for (const a of [...added, ...fixes]) {
         await db
           .insert(amcHistoricalAumAnchor)
           .values({ amcId: amc.amcId, reportMonth: a.reportMonth, monthEndDate: a.monthEndDate, exitAumCr: String(a.exitAumCr) })
@@ -159,8 +222,8 @@ async function main() {
             set: { monthEndDate: a.monthEndDate, exitAumCr: String(a.exitAumCr) },
           });
       }
-      const written = await computeHistoricalAumEstimates(amc.amcId, { ignorePriceFloor: true, minDate: MIN_DATE, maxDate: MAX_DATE });
-      console.log(`  APPLIED: ${added.length} anchors upserted, ${written.rowsWritten} daily rows written (${written.firstWrittenDate}..${written.lastWrittenDate})`);
+      const written = await computeHistoricalAumEstimates(amc.amcId, { ignorePriceFloor: true, minDate: MIN_DATE, maxDate });
+      console.log(`  APPLIED: ${added.length + fixes.length} anchors upserted, ${written.rowsWritten} daily rows written (${written.firstWrittenDate}..${written.lastWrittenDate})`);
     }
   }
 }
