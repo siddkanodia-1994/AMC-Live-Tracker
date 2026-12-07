@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { allRangeLabel, fromRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
-import { computeRegressionResult, type ExtraLagDays } from "@/lib/amc-stock/regression-engine";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { fromRangeDate, RANGE_OPTIONS, rangeMonths, type RangeOption } from "@/lib/aum/date-range";
 import { RangeFromButton } from "@/components/amc/range-from-button";
@@ -23,9 +22,7 @@ import {
   MAX_SIP_SHIFT_MONTHS,
   MIN_CORRELATION_MONTHS,
   peDailySeries,
-  regressionRatioSeries,
   shiftedSipCorrelation,
-  SIP_OVERLAY_KEYS,
   sipShiftText,
   type DatedValue,
   type SipOverlayKey,
@@ -132,8 +129,9 @@ export interface SipCompareAmc {
   extraLagDays: number;
 }
 
-// The AUM YoY chart compares these two only (2026-12-07): Regression ratio is left off there.
-const AUM_OVERLAY_KEYS: SipOverlayKey[] = ["ratio", "pe"];
+// Compare offers these two only (2026-12-07, the user's call): the Regression
+// ratio line was taken off both the SIP and the AUM YoY charts.
+const COMPARE_KEYS: SipOverlayKey[] = ["ratio", "pe"];
 
 const OVERLAY_LABEL: Record<SipOverlayKey, string> = {
   ratio: "Ratio",
@@ -563,7 +561,7 @@ function TrendPanel({
   const aumOn = basis === "aum" && amc !== null;
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
   const avgDays = useMemo(() => clampAvgDays(Number(avgText)), [avgText]);
-  const anyShown = SIP_OVERLAY_KEYS.some((k) => shown[k]);
+  const anyShown = COMPARE_KEYS.some((k) => shown[k]);
   const { data: valuation, error: valuationError } = useAmcValuation(amc && shown.pe ? amc.slug : null);
   const full = useMemo(() => buildSeries(points), [points]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
@@ -676,14 +674,6 @@ function TrendPanel({
         aumOnlyAveraging: amc.aumOnlyAveraging,
       });
     }
-    if (shown.regression && !aumOn) {
-      const fit = computeRegressionResult(entry.aumHistory, entry.stockPriceSeries, {
-        maWindow: amc.maDays,
-        extraLagDays: amc.extraLagDays as ExtraLagDays,
-        range: builtRange,
-      });
-      out.regression = regressionRatioSeries(fit);
-    }
     if (shown.pe && valuation) {
       out.pe = peDailySeries(
         withLiveValuationPoint(valuation.points, entry.stockPriceSeries.at(-1), entry.stockPriceSeries),
@@ -692,15 +682,14 @@ function TrendPanel({
     }
     if (aumYoy) {
       const from = aumYoy[0]?.date ?? null;
-      for (const k of SIP_OVERLAY_KEYS) {
+      for (const k of COMPARE_KEYS) {
         const rows = out[k];
         if (rows) out[k] = (aumLineView === "avg" ? rollingAverage(rows, avgDays) : rows).filter((r) => from !== null && r.date >= from);
       }
     }
     return out;
-  }, [amc, shown, aumOn, builtRange, lookbackStart, valuation, aumYoy, avgDays, aumLineView]);
-  // The AUM YoY chart compares PE and Ratio only (2026-12-07, the user's call).
-  const overlayKeys = aumOn ? AUM_OVERLAY_KEYS : SIP_OVERLAY_KEYS;
+  }, [amc, shown, builtRange, lookbackStart, valuation, aumYoy, avgDays, aumLineView]);
+  const overlayKeys = COMPARE_KEYS;
 
   return (
     <section className="pl-panel" aria-label="Industry SIP trend">
@@ -1029,8 +1018,8 @@ export function IndustrySipView({
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry Flows).
         Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown. Compare stacks
-        the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio and
-        Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and the PE
+        the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio as
+        the Ratio tab draws it (their toolbar&apos;s Moving avg and AUM-only avg), and the PE
         chart&apos;s TTM PE. Corr and R² use month averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months later (+, SIP
         leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it. The Chart dropdown switches
         the trend to the AMC&apos;s daily equity AUM averaged over the last N trading days (the Avg days box, counted in sessions like the
