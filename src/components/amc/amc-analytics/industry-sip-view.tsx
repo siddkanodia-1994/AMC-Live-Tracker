@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { allRangeLabel, fromRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
@@ -303,8 +303,15 @@ function OverlayChart({
           {OVERLAY_LABEL[k]} · {amc.name}
         </b>
         <span>
-          {what} · {vsAum ? (lineAvgDays ? `${lineAvgDays}-trading-day average, daily` : "each day's value") : daily ? "daily, to the latest close" : "month averages"} · bands: Mean ±1 / ±2
-          SD of the {daily ? "days" : "months"} shown
+          {what} ·{" "}
+          {vsAum
+            ? lineAvgDays
+              ? `${lineAvgDays}-trading-day average, daily`
+              : "each day's value"
+            : daily
+              ? "daily, to the latest close"
+              : "month averages"}{" "}
+          · bands: Mean ±1 / ±2 SD of the {daily ? "days" : "months"} shown
         </span>
         {failed ? (
           <span>Couldn&apos;t load the {OVERLAY_LABEL[k]} data</span>
@@ -571,7 +578,9 @@ function GrowthPeChart({
           <span className="is-sw" style={{ background: GPE_COLOR }} />
           {title}
         </b>
-        <span>{what} · bands: Mean ±1 / ±2 SD of the {daily ? "days" : "months"} shown</span>
+        <span>
+          {what} · bands: Mean ±1 / ±2 SD of the {daily ? "days" : "months"} shown
+        </span>
         {failed ? (
           <span>Couldn&apos;t load the PE data</span>
         ) : loading ? (
@@ -686,7 +695,10 @@ function TrendPanel({
   const aumOn = basis === "aum" && amc !== null;
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
   // An empty or zero box (mid-typing) keeps the default rather than jumping to a 1-day window.
-  const avgDays = useMemo(() => clampAvgDays(avgText.trim() === "" || Number(avgText) === 0 ? DEFAULT_AVG_DAYS : Number(avgText)), [avgText]);
+  const avgDays = useMemo(
+    () => clampAvgDays(avgText.trim() === "" || Number(avgText) === 0 ? DEFAULT_AVG_DAYS : Number(avgText)),
+    [avgText]
+  );
   const anyShown = COMPARE_KEYS.some((k) => shown[k]);
   // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
   const [gpeOn, setGpeOn] = useState(true);
@@ -838,9 +850,10 @@ function TrendPanel({
     return growthOverPe(monthRows, (m) => sipAt.get(m));
   }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months]);
   const overlayKeys = COMPARE_KEYS;
+  const stickyTop = useSiteHeaderHeight();
 
   return (
-    <section className="pl-panel" aria-label="Industry SIP trend">
+    <section className="pl-panel is-trend" aria-label="Industry SIP trend">
       <div className="pl-band">
         {aumOn && amc ? (
           <>
@@ -855,129 +868,131 @@ function TrendPanel({
           </>
         )}
       </div>
-      <div className="is-ctrl">
-        <label className="is-basis">
-          Chart
-          <select value={basis} onChange={(e) => setBasis(e.target.value as "sip" | "aum")} aria-label="What the trend chart shows">
-            <option value="sip">Industry SIP growth</option>
-            <option value="aum" disabled={!amc}>
-              {amc ? amc.name : "AMC"} AUM YoY growth
-            </option>
-          </select>
-        </label>
-        {aumOn && (
-          <label className="is-avg">
-            Avg days
-            <input
-              type="number"
-              inputMode="numeric"
-              min={MIN_AVG_DAYS}
-              max={MAX_AVG_DAYS}
-              step={1}
-              value={avgText}
-              onChange={(e) => setAvgText(e.target.value)}
-              onBlur={() => setAvgText(String(avgDays))}
-              aria-label="Days in the average"
-            />
+      <div className="is-sticky" style={{ top: stickyTop }}>
+        <div className="is-ctrl">
+          <label className="is-basis">
+            Chart
+            <select value={basis} onChange={(e) => setBasis(e.target.value as "sip" | "aum")} aria-label="What the trend chart shows">
+              <option value="sip">Industry SIP growth</option>
+              <option value="aum" disabled={!amc}>
+                {amc ? amc.name : "AMC"} AUM YoY growth
+              </option>
+            </select>
           </label>
-        )}
-        <span>Range</span>
-        <Segment label="Date range" options={rangeOptions} value={range} onChange={setRange} />
-        <span className="is-seg">
-          <RangeFromButton value={range} onChange={setRange} label={fromRangeLabel(range, allWindow)} max={allWindow?.to} />
-        </span>
-        <Segment
-          label="Chart mode"
-          options={[
-            { value: "abs" as const, label: "Absolute" },
-            { value: "yoy" as const, label: "YoY %" },
-          ]}
-          value={mode}
-          onChange={setMode}
-        />
-        {capped && range !== "all" && longerThanDataNote(range, allWindow) && (
-          <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
-        )}
-      </div>
-      <div className="is-ctrl">
-        <span>Compare {amc ? amc.name : ""}</span>
-        <span className="is-seg" role="group" aria-label="Compare with the AMC's lines">
-          {overlayKeys.map((k) => (
+          {aumOn && (
+            <label className="is-avg">
+              Avg days
+              <input
+                type="number"
+                inputMode="numeric"
+                min={MIN_AVG_DAYS}
+                max={MAX_AVG_DAYS}
+                step={1}
+                value={avgText}
+                onChange={(e) => setAvgText(e.target.value)}
+                onBlur={() => setAvgText(String(avgDays))}
+                aria-label="Days in the average"
+              />
+            </label>
+          )}
+          <span>Range</span>
+          <Segment label="Date range" options={rangeOptions} value={range} onChange={setRange} />
+          <span className="is-seg">
+            <RangeFromButton value={range} onChange={setRange} label={fromRangeLabel(range, allWindow)} max={allWindow?.to} />
+          </span>
+          <Segment
+            label="Chart mode"
+            options={[
+              { value: "abs" as const, label: "Absolute" },
+              { value: "yoy" as const, label: "YoY %" },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
+          {capped && range !== "all" && longerThanDataNote(range, allWindow) && (
+            <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
+          )}
+        </div>
+        <div className="is-ctrl">
+          <span>Compare {amc ? amc.name : ""}</span>
+          <span className="is-seg" role="group" aria-label="Compare with the AMC's lines">
+            {overlayKeys.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={shown[k]}
+                disabled={!amc}
+                onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
+                title={amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the SIP chart` : "Loading the AMC's data…"}
+              >
+                <span className="is-sw" style={{ background: OVERLAY_COLOR[k] }} />
+                {OVERLAY_LABEL[k]}
+              </button>
+            ))}
             <button
-              key={k}
               type="button"
-              aria-pressed={shown[k]}
+              aria-pressed={gpeOn}
               disabled={!amc}
-              onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
-              title={amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the SIP chart` : "Loading the AMC's data…"}
+              onClick={() => setGpeOn((v) => !v)}
+              title={amc ? `Show ${aumOn ? "AUM" : "SIP"} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
             >
-              <span className="is-sw" style={{ background: OVERLAY_COLOR[k] }} />
-              {OVERLAY_LABEL[k]}
+              <span className="is-sw" style={{ background: GPE_COLOR }} />
+              Growth ÷ PE
             </button>
-          ))}
-          <button
-            type="button"
-            aria-pressed={gpeOn}
-            disabled={!amc}
-            onClick={() => setGpeOn((v) => !v)}
-            title={amc ? `Show ${aumOn ? "AUM" : "SIP"} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
-          >
-            <span className="is-sw" style={{ background: GPE_COLOR }} />
-            Growth ÷ PE
-          </button>
-        </span>
-        {aumOn && (overlayKeys.some((k) => shown[k]) || gpeOn) && (
-          <Segment
-            label="PE and Ratio lines"
-            options={[
-              { value: "avg" as const, label: `${avgDays}D avg` },
-              { value: "daily" as const, label: "Daily" },
-            ]}
-            value={aumLineView}
-            onChange={setAumLineView}
-          />
-        )}
-        {(anyShown || gpeOn) && !aumOn && (
-          <Segment
-            label="AMC lines"
-            options={[
-              { value: "monthly" as const, label: "Monthly" },
-              { value: "daily" as const, label: "Daily" },
-            ]}
-            value={lineView}
-            onChange={setLineView}
-          />
-        )}
-        {!aumOn && (
-          <>
-            <span>SIP lead / lag</span>
-            <span className="is-seg is-step" role="group" aria-label="SIP lead or lag, in months">
-              <button
-                type="button"
-                aria-label="Shift SIP one month earlier"
-                disabled={sipShift <= -MAX_SIP_SHIFT_MONTHS}
-                onClick={() => setSipShift((s) => Math.max(-MAX_SIP_SHIFT_MONTHS, s - 1))}
-              >
-                −
-              </button>
-              <output aria-live="polite" title={sipShiftText(sipShift)}>
-                {sipShift === 0 ? "0" : `${sipShift > 0 ? "+" : "−"}${Math.abs(sipShift)}`} mo
-              </output>
-              <button
-                type="button"
-                aria-label="Shift SIP one month later"
-                disabled={sipShift >= MAX_SIP_SHIFT_MONTHS}
-                onClick={() => setSipShift((s) => Math.min(MAX_SIP_SHIFT_MONTHS, s + 1))}
-              >
-                +
-              </button>
-              <button type="button" disabled={sipShift === 0} onClick={() => setSipShift(0)}>
-                Reset
-              </button>
-            </span>
-            <span>{sipShiftText(sipShift)}</span>
-          </>
-        )}
+          </span>
+          {aumOn && (overlayKeys.some((k) => shown[k]) || gpeOn) && (
+            <Segment
+              label="PE and Ratio lines"
+              options={[
+                { value: "avg" as const, label: `${avgDays}D avg` },
+                { value: "daily" as const, label: "Daily" },
+              ]}
+              value={aumLineView}
+              onChange={setAumLineView}
+            />
+          )}
+          {(anyShown || gpeOn) && !aumOn && (
+            <Segment
+              label="AMC lines"
+              options={[
+                { value: "monthly" as const, label: "Monthly" },
+                { value: "daily" as const, label: "Daily" },
+              ]}
+              value={lineView}
+              onChange={setLineView}
+            />
+          )}
+          {!aumOn && (
+            <>
+              <span>SIP lead / lag</span>
+              <span className="is-seg is-step" role="group" aria-label="SIP lead or lag, in months">
+                <button
+                  type="button"
+                  aria-label="Shift SIP one month earlier"
+                  disabled={sipShift <= -MAX_SIP_SHIFT_MONTHS}
+                  onClick={() => setSipShift((s) => Math.max(-MAX_SIP_SHIFT_MONTHS, s - 1))}
+                >
+                  −
+                </button>
+                <output aria-live="polite" title={sipShiftText(sipShift)}>
+                  {sipShift === 0 ? "0" : `${sipShift > 0 ? "+" : "−"}${Math.abs(sipShift)}`} mo
+                </output>
+                <button
+                  type="button"
+                  aria-label="Shift SIP one month later"
+                  disabled={sipShift >= MAX_SIP_SHIFT_MONTHS}
+                  onClick={() => setSipShift((s) => Math.min(MAX_SIP_SHIFT_MONTHS, s + 1))}
+                >
+                  +
+                </button>
+                <button type="button" disabled={sipShift === 0} onClick={() => setSipShift(0)}>
+                  Reset
+                </button>
+              </span>
+              <span>{sipShiftText(sipShift)}</span>
+            </>
+          )}
+        </div>
       </div>
       {aumOn && amc && aumYoy && aumAbs ? (
         <AumMainChart amc={amc} yoyRows={aumYoy} absRows={aumAbs} mode={mode} avgDays={avgDays} firstPossible={aumFirstPossible} />
@@ -1084,23 +1099,25 @@ function TrendPanel({
         </>
       )}
       {amc &&
-        overlayKeys.filter((k) => shown[k]).map((k) => (
-          <OverlayChart
-            key={`${k}-${amc.slug}`}
-            k={k}
-            amc={amc}
-            rows={lines[k]}
-            failed={k === "pe" && Boolean(valuationError) && !valuation}
-            months={months}
-            daily={lineView === "daily"}
-            sipYoyAll={sipYoyAll}
-            sipShift={sipShift}
-            runningMonth={runningMonth}
-            aumYoy={aumYoy}
-            avgDays={avgDays}
-            lineAvgDays={aumLineView === "avg" ? avgDays : null}
-          />
-        ))}
+        overlayKeys
+          .filter((k) => shown[k])
+          .map((k) => (
+            <OverlayChart
+              key={`${k}-${amc.slug}`}
+              k={k}
+              amc={amc}
+              rows={lines[k]}
+              failed={k === "pe" && Boolean(valuationError) && !valuation}
+              months={months}
+              daily={lineView === "daily"}
+              sipYoyAll={sipYoyAll}
+              sipShift={sipShift}
+              runningMonth={runningMonth}
+              aumYoy={aumYoy}
+              avgDays={avgDays}
+              lineAvgDays={aumLineView === "avg" ? avgDays : null}
+            />
+          ))}
       {amc && gpeOn && (
         <GrowthPeChart
           title={`${aumOn ? "AUM YoY" : "Industry SIP YoY"} ÷ PE · ${amc.name}`}
@@ -1117,6 +1134,23 @@ function TrendPanel({
       )}
     </section>
   );
+}
+
+// The trend's title band and controls float under the site's sticky header
+// while the charts scroll; this tracks that header's height (it wraps on
+// narrow screens), so the controls sit just below it rather than under it.
+function useSiteHeaderHeight(): number {
+  const [h, setH] = useState(0);
+  useEffect(() => {
+    const el = document.getElementById("site-header");
+    if (!el) return;
+    const read = () => setH(el.getBoundingClientRect().height);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return h;
 }
 
 function Block({ title, step, rows, cur = true }: { title: string; step: string | null; rows: IndustrySipRow[]; cur?: boolean }) {
@@ -1190,14 +1224,13 @@ export function IndustrySipView({
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry Flows).
         Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown. Compare stacks
-        the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio as
-        the Ratio tab draws it (their toolbar&apos;s Moving avg and AUM-only avg), and the PE
-        chart&apos;s TTM PE. Corr and R² use month averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months later (+, SIP
-        leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it. The Chart dropdown switches
-        the trend to the AMC&apos;s daily equity AUM averaged over the last N trading days (the Avg days box, counted in sessions like the
-        Ratio and Regression moving averages) against the N sessions ending on the same date a year earlier; the AMC lines are then put on
-        the same N-session average, day by day, and Corr and R² compare them with AUM YoY over those days. It starts about a year and N
-        sessions after the daily AUM history does.
+        the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio as the
+        Ratio tab draws it (their toolbar&apos;s Moving avg and AUM-only avg), and the PE chart&apos;s TTM PE. Corr and R² use month
+        averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months later (+, SIP leads) or earlier (−), and Corr and R² pair
+        each month&apos;s AMC value with the SIP drawn above it. The Chart dropdown switches the trend to the AMC&apos;s daily equity AUM
+        averaged over the last N trading days (the Avg days box, counted in sessions like the Ratio and Regression moving averages) against
+        the N sessions ending on the same date a year earlier; the AMC lines are then put on the same N-session average, day by day, and
+        Corr and R² compare them with AUM YoY over those days. It starts about a year and N sessions after the daily AUM history does.
       </p>
     </div>
   );
