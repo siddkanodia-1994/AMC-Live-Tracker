@@ -132,6 +132,9 @@ export interface SipCompareAmc {
   extraLagDays: number;
 }
 
+// The AUM YoY chart compares these two only (2026-12-07): Regression ratio is left off there.
+const AUM_OVERLAY_KEYS: SipOverlayKey[] = ["ratio", "pe"];
+
 const OVERLAY_LABEL: Record<SipOverlayKey, string> = {
   ratio: "Ratio",
   regression: "Regression ratio",
@@ -237,6 +240,7 @@ function OverlayChart({
   runningMonth,
   aumYoy,
   avgDays,
+  lineAvgDays,
 }: {
   k: SipOverlayKey;
   amc: SipCompareAmc;
@@ -253,6 +257,8 @@ function OverlayChart({
   /** AUM YoY on: the AMC's N-day AUM YoY; `rows` are then N-day averages on its dates. */
   aumYoy: DatedValue[] | null;
   avgDays: number;
+  /** AUM YoY on: the N of the line's own average, or null when it's each day's value. */
+  lineAvgDays: number | null;
 }) {
   const vsAum = aumYoy !== null;
   const daily = dailyView || vsAum;
@@ -297,7 +303,7 @@ function OverlayChart({
           {OVERLAY_LABEL[k]} · {amc.name}
         </b>
         <span>
-          {what} · {vsAum ? `${avgDays}-day average, daily` : daily ? "daily, to the latest close" : "month averages"} · bands: Mean ±1 / ±2
+          {what} · {vsAum ? (lineAvgDays ? `${lineAvgDays}-trading-day average, daily` : "each day's value") : daily ? "daily, to the latest close" : "month averages"} · bands: Mean ±1 / ±2
           SD of the {daily ? "days" : "months"} shown
         </span>
         {failed ? (
@@ -548,6 +554,9 @@ function TrendPanel({
     pe: true,
   });
   const [lineView, setLineView] = useState<"monthly" | "daily">("monthly");
+  // On the AUM YoY chart the PE / Ratio lines are on the same N-day average,
+  // or each day's own value (2026-12-07, the user's toggle).
+  const [aumLineView, setAumLineView] = useState<"avg" | "daily">("avg");
   // What the trend chart draws (2026-12-07, the user's dropdown): industry SIP,
   // or the selected AMC's daily AUM on an N-day average (Avg days is typed).
   const [basis, setBasis] = useState<"sip" | "aum">("sip");
@@ -667,7 +676,7 @@ function TrendPanel({
         aumOnlyAveraging: amc.aumOnlyAveraging,
       });
     }
-    if (shown.regression) {
+    if (shown.regression && !aumOn) {
       const fit = computeRegressionResult(entry.aumHistory, entry.stockPriceSeries, {
         maWindow: amc.maDays,
         extraLagDays: amc.extraLagDays as ExtraLagDays,
@@ -685,11 +694,13 @@ function TrendPanel({
       const from = aumYoy[0]?.date ?? null;
       for (const k of SIP_OVERLAY_KEYS) {
         const rows = out[k];
-        if (rows) out[k] = rollingAverage(rows, avgDays).filter((r) => from !== null && r.date >= from);
+        if (rows) out[k] = (aumLineView === "avg" ? rollingAverage(rows, avgDays) : rows).filter((r) => from !== null && r.date >= from);
       }
     }
     return out;
-  }, [amc, shown, builtRange, lookbackStart, valuation, aumYoy, avgDays]);
+  }, [amc, shown, aumOn, builtRange, lookbackStart, valuation, aumYoy, avgDays, aumLineView]);
+  // The AUM YoY chart compares PE and Ratio only (2026-12-07, the user's call).
+  const overlayKeys = aumOn ? AUM_OVERLAY_KEYS : SIP_OVERLAY_KEYS;
 
   return (
     <section className="pl-panel" aria-label="Industry SIP trend">
@@ -754,7 +765,7 @@ function TrendPanel({
       <div className="is-ctrl">
         <span>Compare {amc ? amc.name : ""}</span>
         <span className="is-seg" role="group" aria-label="Compare with the AMC's lines">
-          {SIP_OVERLAY_KEYS.map((k) => (
+          {overlayKeys.map((k) => (
             <button
               key={k}
               type="button"
@@ -768,6 +779,17 @@ function TrendPanel({
             </button>
           ))}
         </span>
+        {aumOn && overlayKeys.some((k) => shown[k]) && (
+          <Segment
+            label="PE and Ratio lines"
+            options={[
+              { value: "avg" as const, label: `${avgDays}D avg` },
+              { value: "daily" as const, label: "Daily" },
+            ]}
+            value={aumLineView}
+            onChange={setAumLineView}
+          />
+        )}
         {anyShown && !aumOn && (
           <Segment
             label="AMC lines"
@@ -915,7 +937,7 @@ function TrendPanel({
         </>
       )}
       {amc &&
-        SIP_OVERLAY_KEYS.filter((k) => shown[k]).map((k) => (
+        overlayKeys.filter((k) => shown[k]).map((k) => (
           <OverlayChart
             key={`${k}-${amc.slug}`}
             k={k}
@@ -929,6 +951,7 @@ function TrendPanel({
             runningMonth={runningMonth}
             aumYoy={aumYoy}
             avgDays={avgDays}
+            lineAvgDays={aumLineView === "avg" ? avgDays : null}
           />
         ))}
     </section>
