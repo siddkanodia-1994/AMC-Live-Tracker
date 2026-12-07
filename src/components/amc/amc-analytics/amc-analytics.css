@@ -807,3 +807,18 @@
 .aa .aa-info-line { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 10px; }
 .aa .aa-info-line dt { color: var(--pl-color-text-muted); }
 .aa .aa-info-line dd { margin: 0; }
+
+/* Industry SIP trend: the control rows float under the site header while
+   the charts below scroll (inside this panel only; the title band scrolls
+   away). Laptop/desktop only: on a phone the rows wrap to a third of the
+   screen. overflow stays visible: a clipping panel would stop
+   position: sticky from working (nothing in it overflows). */
+.aa .pl-panel.is-trend { overflow: visible; }
+@media (min-width: 701px) {
+  .aa .is-sticky {
+    position: sticky;
+    z-index: 20;
+    background: var(--pl-color-bg-card);
+    box-shadow: 0 1px 0 var(--pl-color-border), 0 4px 8px -6px rgba(0, 0, 0, 0.25);
+  }
+}
