@@ -26,6 +26,11 @@
 //     AMFI (31-Mar-2022); UTI scaled by Apr-2022's file/AMFI ratio
 //     (64,064 / 61,995) for the same reason as above.
 //
+// index_daily_level's NIFTY_500 starts on 1 Apr 2022, one day short of the
+// Mar-2022 anchor the April segment compounds from, so March 2022's closes
+// are fetched from DHAN (same source as backfill-index-levels.ts's
+// gap-fill). A dry run only holds them in memory; --apply stores them.
+//
 // Default is a DRY RUN: reads only, prints FY23 before/after per AMC and
 // writes nothing. Pass --apply to upsert the anchors and the daily rows.
 //
@@ -38,6 +43,9 @@ import { computeHistoricalAumEstimates, resolveMonthEndTradingDate, type Histori
 import { getAmcAumHistory, type AumHistoryPoint } from "../src/lib/aum/history";
 import { lastDayOfReportMonth } from "../src/lib/aum/report-period";
 import { LEDGER_SPECIAL_SESSIONS } from "../src/lib/aum/period-ledger-rows";
+import { fetchHistoricalCloses } from "../src/lib/dhan/historical-client";
+import { INDEX_SECURITY_IDS } from "../src/lib/dhan/indices";
+import { writeIndexDailyLevelRows } from "../src/lib/aum/index-level-store";
 
 const APPLY = process.argv.includes("--apply");
 const MIN_DATE = "2022-04-01";
@@ -76,12 +84,25 @@ async function main() {
     .where(and(eq(indexDailyLevel.indexKey, "NIFTY_500"), gte(indexDailyLevel.snapshotDate, "2022-03-01"), lte(indexDailyLevel.snapshotDate, MAX_DATE)))
     .orderBy(asc(indexDailyLevel.snapshotDate));
   console.log(`NIFTY_500 rows 2022-03-01..${MAX_DATE}: ${levels.length} (first ${levels[0]?.d ?? "—"})`);
-  if (!levels.length || levels[0].d > "2022-03-31") {
-    throw new Error("NIFTY_500 levels don't reach back to Mar-2022 -- backfill index_daily_level first.");
+  if (!levels.length || levels[0].d > MIN_DATE) throw new Error(`NIFTY_500 levels start after ${MIN_DATE}.`);
+
+  let marchCloses: { snapshotDate: string; levelValue: number }[] = [];
+  if (levels[0].d > "2022-03-31") {
+    const closes = await fetchHistoricalCloses(INDEX_SECURITY_IDS.NIFTY_500, "IDX_I", "2022-03-01", "2022-03-31", "INDEX");
+    marchCloses = closes.filter((c) => c.date <= "2022-03-31").map((c) => ({ snapshotDate: c.date, levelValue: c.close }));
+    if (!marchCloses.length) throw new Error("Couldn't fetch NIFTY_500 closes for March 2022 from DHAN.");
+    const last = marchCloses[marchCloses.length - 1];
+    console.log(`NIFTY_500 March 2022 from DHAN: ${marchCloses.length} closes, last ${last.snapshotDate}=${last.levelValue}`);
+    if (APPLY) {
+      await writeIndexDailyLevelRows(marchCloses.map((c) => ({ indexKey: "NIFTY_500", snapshotDate: c.snapshotDate, levelValue: c.levelValue })));
+      console.log("  APPLIED: March 2022 NIFTY_500 closes stored in index_daily_level");
+    }
   }
 
   const monthEnd = new Map<string, string>();
-  for (const m of MONTHS) monthEnd.set(m, await resolveMonthEndTradingDate(lastDayOfReportMonth(m)));
+  for (const m of MONTHS) {
+    monthEnd.set(m, m === "2022-03" && marchCloses.length ? marchCloses[marchCloses.length - 1].snapshotDate : await resolveMonthEndTradingDate(lastDayOfReportMonth(m)));
+  }
   console.log("Month-end trading days:", [...monthEnd.entries()].map(([m, d]) => `${m}→${d}`).join(", "));
 
   const listed = await db
@@ -109,6 +130,7 @@ async function main() {
       maxDate: MAX_DATE,
       anchorsOverride: merged,
       dryRun: true,
+      extraNiftyLevels: marchCloses,
     });
 
     const history: AumHistoryPoint[] = await getAmcAumHistory(amc.amcId);

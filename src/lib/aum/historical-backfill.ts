@@ -60,6 +60,9 @@ export interface HistoricalBackfillOptions {
   anchorsOverride?: HistoricalAumAnchorInput[];
   // Compute and return the rows without writing anything.
   dryRun?: boolean;
+  // NIFTY_500 closes not (yet) in index_daily_level, used alongside it --
+  // lets a dry run preview a segment whose start level isn't stored yet.
+  extraNiftyLevels?: { snapshotDate: string; levelValue: number | string }[];
 }
 
 /**
@@ -134,11 +137,18 @@ export async function computeHistoricalAumEstimates(
     const startAum = Number(start.exitAumCr);
     const endAum = Number(end.exitAumCr);
 
-    const levels = await db
+    const stored = await db
       .select({ snapshotDate: indexDailyLevel.snapshotDate, levelValue: indexDailyLevel.levelValue })
       .from(indexDailyLevel)
       .where(and(eq(indexDailyLevel.indexKey, NIFTY_500), gte(indexDailyLevel.snapshotDate, startDate), lte(indexDailyLevel.snapshotDate, endDate)))
       .orderBy(asc(indexDailyLevel.snapshotDate));
+    let levels: { snapshotDate: string; levelValue: number | string }[] = stored;
+    const extra = (options?.extraNiftyLevels ?? []).filter((l) => l.snapshotDate >= startDate && l.snapshotDate <= endDate);
+    if (extra.length > 0) {
+      const byDate = new Map<string, number | string>(stored.map((l) => [l.snapshotDate, l.levelValue]));
+      for (const l of extra) if (!byDate.has(l.snapshotDate)) byDate.set(l.snapshotDate, l.levelValue);
+      levels = [...byDate.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([snapshotDate, levelValue]) => ({ snapshotDate, levelValue }));
+    }
 
     if (levels.length < 2 || levels[0].snapshotDate !== startDate || levels[levels.length - 1].snapshotDate !== endDate) {
       warnings.push(`Segment ${start.reportMonth}->${end.reportMonth}: missing/misaligned NIFTY_500 rows -- skipped.`);
