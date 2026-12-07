@@ -1,7 +1,8 @@
 // AMC Analytics → Industry SIP: the selected AMC's daily AUM YoY on an
-// N-day average (2026-12-07, the user's design). For each session d, the
-// average daily AUM over the last N calendar days (d−N+1 … d) is compared
-// with the average over the same N days a year earlier; the Ratio,
+// N-day average (2026-12-07, the user's design). Days are trading days
+// (sessions), as in the Ratio / Regression moving averages (the user's
+// pick): for each session d, the average AUM over its last N sessions is
+// compared with the N sessions ending on the same date a year earlier; the Ratio,
 // Regression ratio and PE lines are put on the same N-day average so they
 // line up date for date. Pure, so it's tested.
 
@@ -42,92 +43,53 @@ export function clampAvgDays(n: number): number {
   return Math.min(MAX_AVG_DAYS, Math.max(MIN_AVG_DAYS, Math.round(n)));
 }
 
-/** Prefix sums over sorted rows, for O(log n) window averages. */
-class WindowIndex {
-  private readonly dates: string[];
-  private readonly prefix: number[];
-  constructor(rows: readonly DatedValue[]) {
-    this.dates = rows.map((r) => r.date);
-    this.prefix = [0];
-    for (const r of rows) this.prefix.push(this.prefix.at(-1)! + r.value);
-  }
-  get first(): string | null {
-    return this.dates[0] ?? null;
-  }
-  // First index with date >= d.
-  private lower(d: string): number {
-    let lo = 0;
-    let hi = this.dates.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.dates[mid] < d) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  }
-  /** Average of the values dated from..to (inclusive); null when no session falls in it. */
-  average(from: string, to: string): number | null {
-    const i = this.lower(from);
-    const j = this.lower(addDays(to, 1));
-    return j > i ? (this.prefix[j] - this.prefix[i]) / (j - i) : null;
-  }
-}
-
 function sorted(rows: readonly DatedValue[]): DatedValue[] {
   return rows.filter((r) => Number.isFinite(r.value)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 /**
- * Each session's average over its last `days` calendar days. A session is
- * left out until a whole window of history sits behind it, so the first
- * point isn't the average of a couple of days.
+ * Each session's average over its last `days` sessions (trading days, as
+ * the Ratio / Regression moving averages count them). A session is left out
+ * until a whole window sits behind it, so the first point isn't the average
+ * of a couple of days.
  */
 export function rollingAverage(rows: readonly DatedValue[], days: number): DatedValue[] {
   const s = sorted(rows);
-  const idx = new WindowIndex(s);
-  const first = idx.first;
-  if (first === null) return [];
   const out: DatedValue[] = [];
-  for (const r of s) {
-    const from = addDays(r.date, -(days - 1));
-    if (from < first) continue;
-    const v = idx.average(from, r.date);
-    if (v !== null) out.push({ date: r.date, value: v });
+  let sum = 0;
+  for (let i = 0; i < s.length; i++) {
+    sum += s[i].value;
+    if (i >= days) sum -= s[i - days].value;
+    if (i >= days - 1) out.push({ date: s[i].date, value: sum / days });
   }
   return out;
 }
 
 /**
- * Daily AUM YoY on an N-day average: for each session d, avg(d−N+1 … d) ÷
- * avg(the same N days a year earlier) − 1, as a fraction (0.12 = +12%).
- * A session is left out until a whole year-earlier window sits inside the
- * history, so the series starts N−1 days after the history's first
+ * Daily AUM YoY on an N-session average: for each session d, the average of
+ * its last N sessions ÷ the average of the N sessions ending on (or just
+ * before) the same date a year earlier − 1, as a fraction (0.12 = +12%).
+ * A session is left out until N sessions sit on or before that year-earlier
+ * date, so the series starts about N sessions after the history's first
  * anniversary.
  */
 export function rollingYoy(rows: readonly DatedValue[], days: number): DatedValue[] {
   const s = sorted(rows);
-  const idx = new WindowIndex(s);
-  const first = idx.first;
-  if (first === null) return [];
+  const prefix = [0];
+  for (const r of s) prefix.push(prefix.at(-1)! + r.value);
+  const avgEndingAt = (end: number) => (prefix[end + 1] - prefix[end + 1 - days]) / days;
   const out: DatedValue[] = [];
-  for (const r of s) {
-    const from = addDays(r.date, -(days - 1));
-    const prevTo = yearEarlier(r.date);
-    const prevFrom = yearEarlier(from);
-    if (prevFrom < first) continue;
-    const now = idx.average(from, r.date);
-    const prev = idx.average(prevFrom, prevTo);
-    if (now === null || prev === null || prev === 0) continue;
-    out.push({ date: r.date, value: now / prev - 1 });
+  let j = -1; // last index dated on or before yearEarlier(s[i].date)
+  for (let i = 0; i < s.length; i++) {
+    if (i < days - 1) continue;
+    const target = yearEarlier(s[i].date);
+    while (j + 1 < s.length && s[j + 1].date <= target) j++;
+    if (j < days - 1) continue;
+    const prev = avgEndingAt(j);
+    if (prev === 0) continue;
+    out.push({ date: s[i].date, value: avgEndingAt(i) / prev - 1 });
   }
   return out;
-}
-
-/** The first date `rollingYoy` can give for a history starting `firstDate`. */
-export function firstRollingYoyDate(firstDate: string, days: number): string {
-  // prevFrom = yearEarlier(d − N + 1) ≥ first  ⇔  d ≥ first + 1y + N − 1.
-  const anniversary = `${Number(firstDate.slice(0, 4)) + 1}${firstDate.slice(4)}`;
-  return addDays(anniversary, days - 1);
 }
 
 export interface DailyCorrelation {

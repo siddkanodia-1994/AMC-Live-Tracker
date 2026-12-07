@@ -36,7 +36,6 @@ import {
   clampAvgDays,
   dailyCorrelation,
   DEFAULT_AVG_DAYS,
-  firstRollingYoyDate,
   MAX_AVG_DAYS,
   MIN_AVG_DAYS,
   MIN_CORRELATION_DAYS,
@@ -400,7 +399,7 @@ function OverlayChart({
 
 // The trend chart's AUM basis (2026-12-07, the user's design): the AMC's
 // daily equity AUM on an N-day average. YoY %: each session's average over
-// its last N days against the same N days a year earlier, with Mean ±1 / ±2
+// its last N sessions against the N sessions ending a year earlier, with Mean ±1 / ±2
 // SD of the days shown; Absolute: the N-day average itself, in ₹ Cr.
 function AumMainChart({
   amc,
@@ -437,7 +436,7 @@ function AumMainChart({
     return firsts;
   }, [rows]);
   const historyStart = amc.entry.aumHistory[0]?.date ?? null;
-  const days = `${avgDays} day${avgDays === 1 ? "" : "s"}`;
+  const days = `${avgDays} trading day${avgDays === 1 ? "" : "s"}`;
   return (
     <>
       <p className="is-read">
@@ -463,7 +462,7 @@ function AumMainChart({
         {historyStart && firstPossible && mode === "yoy" && (
           <>
             {" "}
-            · starts {dayText(firstPossible)} (daily AUM from {dayText(historyStart)})
+            · starts {dayText(firstPossible)} (daily AUM from {dayText(historyStart)}; days are trading days)
           </>
         )}
       </p>
@@ -620,16 +619,23 @@ function TrendPanel({
   const lineRange: RangeOption = windowStart ? (`from:${windowStart}` as RangeOption) : range;
   // Today's (IST) month is still running: no month average for it in the correlations.
   const runningMonth = toIstDateString(new Date()).slice(0, 7);
-  // AUM YoY: the AMC's N-day AUM YoY from the chart's first month on.
-  const aumFirstPossible = amc?.entry.aumHistory[0] ? firstRollingYoyDate(amc.entry.aumHistory[0].date, avgDays) : null;
-  const aumYoy = useMemo(() => {
-    if (!aumOn || !amc) return null;
-    const all = rollingYoy(
-      amc.entry.aumHistory.map((p) => ({ date: p.date, value: p.liveAumCr })),
-      avgDays
-    );
-    return windowStart ? all.filter((r) => r.date >= windowStart) : all;
-  }, [aumOn, amc, avgDays, windowStart]);
+  // AUM YoY: the AMC's N-session AUM YoY over the whole history, then from
+  // the chart's first month on; its first date is the earliest the history allows.
+  const aumYoyAll = useMemo(
+    () =>
+      aumOn && amc
+        ? rollingYoy(
+            amc.entry.aumHistory.map((p) => ({ date: p.date, value: p.liveAumCr })),
+            avgDays
+          )
+        : null,
+    [aumOn, amc, avgDays]
+  );
+  const aumFirstPossible = aumYoyAll?.[0]?.date ?? null;
+  const aumYoy = useMemo(
+    () => (aumYoyAll && windowStart ? aumYoyAll.filter((r) => r.date >= windowStart) : aumYoyAll),
+    [aumYoyAll, windowStart]
+  );
   // Absolute on the AUM basis: the N-day average AUM itself, from the window's start.
   const aumAbs = useMemo(() => {
     if (!aumOn || !amc) return null;
@@ -639,10 +645,12 @@ function TrendPanel({
     );
     return windowStart ? all.filter((r) => r.date >= windowStart) : all;
   }, [aumOn, amc, avgDays, windowStart]);
-  // With AUM YoY on, the AMC lines are built from N−1 days before the window
-  // (so the first day has a whole N-day average), put on the same N-day
-  // average and cut to AUM YoY's dates, so every chart starts the same day.
-  const lookbackStart = aumOn && windowStart ? addDays(windowStart, -(avgDays - 1)) : windowStart;
+  // With AUM YoY on, the AMC lines are built from far enough before the
+  // window that its first session has N sessions behind it (N sessions ≈
+  // 1.5N calendar days with weekends and holidays; 2N + 10 to be safe), put
+  // on the same N-session average and cut to AUM YoY's dates, so every chart
+  // starts the same day.
+  const lookbackStart = aumOn && windowStart ? addDays(windowStart, -(2 * avgDays + 10)) : windowStart;
   const builtRange: RangeOption = aumOn && lookbackStart ? (`from:${lookbackStart}` as RangeOption) : lineRange;
   const lines = useMemo(() => {
     const out: Record<SipOverlayKey, DatedValue[] | null> = {
@@ -1001,10 +1009,11 @@ export function IndustrySipView({
         the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio and
         Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and the PE
         chart&apos;s TTM PE. Corr and R² use month averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months later (+, SIP
-        leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it. AUM YoY draws the AMC&apos;s
-        daily equity AUM averaged over the last N days (the Avg days box) against the same N days a year earlier; while it&apos;s on, the
-        AMC lines are put on the same N-day average, day by day, and Corr and R² compare them with AUM YoY over those days. It starts a year
-        and N days after the daily AUM history does.
+        leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it. The Chart dropdown switches
+        the trend to the AMC&apos;s daily equity AUM averaged over the last N trading days (the Avg days box, counted in sessions like the
+        Ratio and Regression moving averages) against the N sessions ending on the same date a year earlier; the AMC lines are then put on
+        the same N-session average, day by day, and Corr and R² compare them with AUM YoY over those days. It starts about a year and N
+        sessions after the daily AUM history does.
       </p>
     </div>
   );

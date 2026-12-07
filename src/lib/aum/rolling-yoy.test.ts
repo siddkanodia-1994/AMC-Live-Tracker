@@ -3,7 +3,6 @@ import {
   addDays,
   clampAvgDays,
   dailyCorrelation,
-  firstRollingYoyDate,
   rollingAverage,
   rollingYoy,
   yearEarlier,
@@ -30,41 +29,48 @@ describe("dates", () => {
 });
 
 describe("rollingAverage", () => {
-  it("averages the last N calendar days and waits for a full window", () => {
+  it("averages the last N sessions and waits for a full window", () => {
     const out = rollingAverage(series("2024-01-01", 10, (i) => i), 3);
     expect(out[0]).toEqual({ date: "2024-01-03", value: 1 });
     expect(out.at(-1)).toEqual({ date: "2024-01-10", value: 8 });
     expect(out).toHaveLength(8);
   });
-  it("averages only the sessions inside the window (gaps for holidays)", () => {
+  it("counts sessions, not calendar days (holiday gaps don't shrink the window)", () => {
     const rows = [
       { date: "2024-01-01", value: 10 },
       { date: "2024-01-02", value: 20 },
       { date: "2024-01-05", value: 40 },
     ];
-    // Window for 5 Jan with N=3: 3–5 Jan, one session.
-    expect(rollingAverage(rows, 3).at(-1)).toEqual({ date: "2024-01-05", value: 40 });
+    expect(rollingAverage(rows, 3).at(-1)).toEqual({ date: "2024-01-05", value: 70 / 3 });
   });
 });
 
 describe("rollingYoy", () => {
-  it("compares the N-day average with the same N days a year earlier", () => {
-    // Flat 100 in 2023, flat 120 in 2024: +20% once both windows are whole.
+  it("compares the N-session average with the N sessions ending a year earlier", () => {
+    // Flat 100 in 2023, flat 120 in 2024: +20%.
     const rows = [...series("2023-01-02", 365, () => 100), ...series("2024-01-02", 120, () => 120)];
     const out = rollingYoy(rows, 30);
-    expect(out[0].date).toBe(firstRollingYoyDate("2023-01-02", 30));
+    // 30 sessions must sit on or before the year-earlier date: 2023-01-31 is the 30th.
     expect(out[0].date).toBe("2024-01-31");
     expect(out[0].value).toBeCloseTo(0.2, 10);
   });
+  it("uses the last session on or before the year-earlier date (weekend)", () => {
+    // Year-earlier date 2023-01-08 is missing: the window ends on 2023-01-06.
+    const prev = [
+      { date: "2023-01-05", value: 100 },
+      { date: "2023-01-06", value: 200 },
+    ];
+    const now = [
+      { date: "2024-01-05", value: 300 },
+      { date: "2024-01-08", value: 300 },
+    ];
+    const out = rollingYoy([...prev, ...now], 2);
+    expect(out.at(-1)).toEqual({ date: "2024-01-08", value: 300 / 150 - 1 });
+  });
   it("uses averages, not single days", () => {
-    // Year 1 steady 100; year 2 alternates 90 / 130 (avg 110 over even windows).
     const rows = [...series("2023-01-01", 366, () => 100), ...series("2024-01-02", 60, (i) => (i % 2 ? 130 : 90))];
     const out = rollingYoy(rows, 2);
     for (const p of out.filter((x) => x.date >= "2024-01-03")) expect(p.value).toBeCloseTo(0.1, 10);
-  });
-  it("starts later with a longer window", () => {
-    expect(firstRollingYoyDate("2023-01-02", 1)).toBe("2024-01-02");
-    expect(firstRollingYoyDate("2022-04-01", 30)).toBe("2023-04-30");
   });
 });
 
