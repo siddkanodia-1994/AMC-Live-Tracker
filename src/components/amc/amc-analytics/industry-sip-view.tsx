@@ -28,6 +28,7 @@ import {
   type SipOverlayKey,
 } from "@/lib/aum/industry-sip-overlay";
 import { formatLedgerInr, formatLedgerPct } from "@/lib/aum/period-ledger";
+import { trimToLastContinuousRun } from "@/lib/aum/series-math";
 import {
   addDays,
   clampAvgDays,
@@ -684,7 +685,8 @@ function TrendPanel({
   const [basis, setBasis] = useState<"sip" | "aum">("sip");
   const aumOn = basis === "aum" && amc !== null;
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
-  const avgDays = useMemo(() => clampAvgDays(Number(avgText)), [avgText]);
+  // An empty or zero box (mid-typing) keeps the default rather than jumping to a 1-day window.
+  const avgDays = useMemo(() => clampAvgDays(avgText.trim() === "" || Number(avgText) === 0 ? DEFAULT_AVG_DAYS : Number(avgText)), [avgText]);
   const anyShown = COMPARE_KEYS.some((k) => shown[k]);
   // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
   const [gpeOn, setGpeOn] = useState(true);
@@ -758,7 +760,7 @@ function TrendPanel({
     () =>
       aumOn && amc
         ? rollingYoy(
-            amc.entry.aumHistory.map((p) => ({ date: p.date, value: p.liveAumCr })),
+            trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr })),
             avgDays
           )
         : null,
@@ -773,7 +775,7 @@ function TrendPanel({
   const aumAbs = useMemo(() => {
     if (!aumOn || !amc) return null;
     const all = rollingAverage(
-      amc.entry.aumHistory.map((p) => ({ date: p.date, value: p.liveAumCr })),
+      trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr })),
       avgDays
     );
     return windowStart ? all.filter((r) => r.date >= windowStart) : all;
