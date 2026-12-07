@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { MonthlyFlowPoint } from "./industry-flows";
 import {
+  buildIndustrySipSeries,
+  buildMonthlyFlowSeries,
+  rollMonthlyAverages,
   buildIndustrySipLedger,
   fiscalQuarterOf,
   monthShortLabel,
@@ -97,5 +100,53 @@ describe("buildIndustrySipLedger", () => {
 
   it("returns null with no data", () => {
     expect(buildIndustrySipLedger([], 12)).toBeNull();
+  });
+});
+
+describe("buildMonthlyFlowSeries", () => {
+  const pts = Array.from({ length: 30 }, (_, i) => {
+    const y = 2022 + Math.floor(i / 12);
+    const m = (i % 12) + 1;
+    const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    return { monthEndDate: end, sipContributionsCr: 100 + i, equityNetFlowsCr: i === 13 ? -50 : 10 + i };
+  });
+
+  it("matches the plain monthly SIP series at 1 month", () => {
+    const a = buildMonthlyFlowSeries(pts, "sipContributionsCr", 1);
+    const b = buildIndustrySipSeries(pts);
+    expect(a).toEqual(b);
+  });
+
+  it("averages the last N months and compares with the same N a year earlier", () => {
+    const s = buildMonthlyFlowSeries(pts, "sipContributionsCr", 3);
+    expect(s[0].key).toBe("2022-03"); // first full 3-month window
+    const p = s.find((x) => x.key === "2023-03")!;
+    expect(p.value).toBeCloseTo((113 + 114 + 112) / 3);
+    expect(p.yoyPct).toBeCloseTo((113 + 114 + 112) / (101 + 102 + 100) - 1);
+    expect(s.find((x) => x.key === "2023-01")!.yoyPct).toBeNull(); // 2022-01 has no 3-month window
+  });
+
+  it("leaves YoY out where the year-earlier net flow average isn't positive", () => {
+    const s = buildMonthlyFlowSeries(pts, "equityNetFlowsCr", 1);
+    expect(s.find((x) => x.key === "2024-02")!.yoyPct).toBeNull(); // base 2023-02 is −50
+    expect(s.find((x) => x.key === "2023-02")!.yoyPct).toBeCloseTo(-50 / 11 - 1);
+  });
+
+  it("needs every month of the window", () => {
+    const gap = pts.filter((p) => p.monthEndDate.slice(0, 7) !== "2023-06");
+    const s = buildMonthlyFlowSeries(gap, "sipContributionsCr", 3);
+    expect(s.some((x) => ["2023-06", "2023-07", "2023-08"].includes(x.key))).toBe(false);
+    expect(s.some((x) => x.key === "2023-09")).toBe(true);
+  });
+});
+
+describe("rollMonthlyAverages", () => {
+  it("returns the values unchanged at 1 month", () => {
+    const m = new Map([["2024-01", 5], ["2024-02", 7]]);
+    expect(rollMonthlyAverages(m, 1)).toEqual(m);
+  });
+  it("averages the last N months", () => {
+    const m = new Map([["2024-01", 3], ["2024-02", 6], ["2024-03", 9]]);
+    expect([...rollMonthlyAverages(m, 2)]).toEqual([["2024-02", 4.5], ["2024-03", 7.5]]);
   });
 });

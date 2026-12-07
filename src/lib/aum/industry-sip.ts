@@ -214,6 +214,64 @@ export function buildIndustrySipSeries(points: readonly Pick<MonthlyFlowPoint, "
   });
 }
 
+// ── Monthly flow trend on an N-month average (Industry SIP / equity net flows) ──
+
+export type MonthlyFlowMetric = "sipContributionsCr" | "equityNetFlowsCr";
+export const MIN_AVG_MONTHS = 1;
+export const MAX_AVG_MONTHS = 12;
+export const DEFAULT_AVG_MONTHS = 1;
+/** Net flows swing month to month: their chart opens on a 3-month average. */
+export const DEFAULT_NET_FLOW_AVG_MONTHS = 3;
+
+export function clampAvgMonths(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_AVG_MONTHS;
+  return Math.min(MAX_AVG_MONTHS, Math.max(MIN_AVG_MONTHS, Math.round(n)));
+}
+
+/**
+ * Month key → the average of the `n` months ending at it, only where all `n`
+ * months are present (a gap never shortens the window). n = 1 returns the
+ * values as they are.
+ */
+export function rollMonthlyAverages(byKey: ReadonlyMap<string, number>, n: number): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const key of [...byKey.keys()].sort()) {
+    let sum = 0;
+    let ok = true;
+    for (let i = 0; i < n; i++) {
+      const v = byKey.get(shiftMonth(key, -i));
+      if (v === undefined) {
+        ok = false;
+        break;
+      }
+      sum += v;
+    }
+    if (ok) out.set(key, sum / n);
+  }
+  return out;
+}
+
+/**
+ * The trend chart's monthly series for one AMFI flow: each month's value is
+ * the average of the last `avgMonths` months, and YoY compares it with the
+ * same average a year earlier. YoY is left out (null) where the year-earlier
+ * average isn't positive (net flows can be negative, where a % change means
+ * nothing). avgMonths = 1 is the plain monthly series.
+ */
+export function buildMonthlyFlowSeries(
+  points: readonly Pick<MonthlyFlowPoint, "monthEndDate" | "sipContributionsCr" | "equityNetFlowsCr">[],
+  metric: MonthlyFlowMetric,
+  avgMonths: number
+): IndustrySipSeriesPoint[] {
+  const byKey = new Map(points.map((p) => [monthKey(p.monthEndDate), p[metric]]));
+  const avg = rollMonthlyAverages(byKey, clampAvgMonths(avgMonths));
+  return [...avg.keys()].sort().map((key) => {
+    const value = avg.get(key)!;
+    const base = avg.get(shiftMonth(key, -12));
+    return { key, value, yoyPct: base !== undefined && base > 0 ? value / base - 1 : null };
+  });
+}
+
 // Population SD, as the Summary tab's chart.
 export function meanSdPopulation(values: number[]): { mean: number; sd: number; n: number } | null {
   if (values.length < 2) return null;

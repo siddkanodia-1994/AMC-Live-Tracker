@@ -9,8 +9,14 @@ import { RangeFromButton } from "@/components/amc/range-from-button";
 import type { MonthlyFlowPoint } from "@/lib/aum/industry-flows";
 import {
   buildIndustrySipLedger,
-  buildIndustrySipSeries,
+  buildMonthlyFlowSeries,
+  clampAvgMonths,
+  DEFAULT_AVG_MONTHS,
+  DEFAULT_NET_FLOW_AVG_MONTHS,
+  MAX_AVG_MONTHS,
   meanSdPopulation,
+  MIN_AVG_MONTHS,
+  rollMonthlyAverages,
   monthKey,
   monthLabel,
   monthShortLabel,
@@ -67,7 +73,6 @@ const MONTH_COUNTS: { value: number | null; label: string }[] = [
 const pctText = (v: number) => formatLedgerPct(v)?.text ?? "—";
 
 // Series and bands are shared with the weekly report (lib/aum/industry-sip).
-const buildSeries = buildIndustrySipSeries;
 const meanSd = meanSdPopulation;
 
 // Round axis ends and ticks to a 1 / 2 / 2.5 / 5 step, so the axis reads
@@ -228,6 +233,11 @@ function LevelsTooltip({
 // ±2 SD bands, on the same months (Monthly) or every session (Daily). Its
 // heading gives how it moves with SIP YoY % (month averages): Corr and R²,
 // with SIP shifted by the lead / lag the stepper is on.
+// "SIP leads by 2 months" → "Net flow leads by 2 months" on the net flow chart.
+function flowShiftText(shift: number, flowName: string): string {
+  return sipShiftText(shift).replace(/^SIP/, flowName);
+}
+
 function OverlayChart({
   k,
   amc,
@@ -241,6 +251,8 @@ function OverlayChart({
   aumYoy,
   avgDays,
   lineAvgDays,
+  flowName,
+  avgMonths,
 }: {
   k: SipOverlayKey;
   amc: SipCompareAmc;
@@ -259,11 +271,19 @@ function OverlayChart({
   avgDays: number;
   /** AUM YoY on: the N of the line's own average, or null when it's each day's value. */
   lineAvgDays: number | null;
+  /** The monthly trend's flow: "SIP" or "Net flow". */
+  flowName: string;
+  /** Monthly trend: the N of its N-month average; the line's month averages are put on the same N months. */
+  avgMonths: number;
 }) {
   const vsAum = aumYoy !== null;
   const daily = dailyView || vsAum;
   const aumCorr = useMemo(() => (aumYoy && rows ? dailyCorrelation(aumYoy, rows) : null), [aumYoy, rows]);
-  const monthly = useMemo(() => (rows ? completeMonthlyAverages(rows, runningMonth) : null), [rows, runningMonth]);
+  const monthly = useMemo(
+    () => (rows ? rollMonthlyAverages(completeMonthlyAverages(rows, runningMonth), vsAum ? 1 : avgMonths) : null),
+    [rows, runningMonth, vsAum, avgMonths]
+  );
+  const avgNote = avgMonths > 1 ? `, ${avgMonths}M avg` : "";
   const corr = monthly ? shiftedSipCorrelation(sipYoyAll, monthly, months, sipShift) : null;
   const data = useMemo(
     () =>
@@ -310,7 +330,9 @@ function OverlayChart({
               : "each day's value"
             : daily
               ? "daily, to the latest close"
-              : "month averages"}{" "}
+              : avgMonths > 1
+                ? `${avgMonths}-month averages`
+                : "month averages"}{" "}
           · bands: Mean ±1 / ±2 SD of the {daily ? "days" : "months"} shown
         </span>
         {failed ? (
@@ -328,13 +350,16 @@ function OverlayChart({
           )
         ) : corr ? (
           <span>
-            vs SIP YoY{sipShift !== 0 ? ` (${sipShiftText(sipShift)})` : ""}: Corr <strong>{signed(corr.r)}</strong> · R²{" "}
-            <strong>{corr.r2.toFixed(2)}</strong> · {corr.n} months
+            vs {flowName} YoY
+            {avgNote || sipShift !== 0
+              ? ` (${[avgNote.slice(2), sipShift !== 0 ? flowShiftText(sipShift, flowName) : ""].filter(Boolean).join(", ")})`
+              : ""}
+            : Corr <strong>{signed(corr.r)}</strong> · R² <strong>{corr.r2.toFixed(2)}</strong> · {corr.n} months
           </span>
         ) : (
           <span>
-            Under {MIN_CORRELATION_MONTHS} months of overlap with SIP YoY
-            {sipShift !== 0 ? ` (${sipShiftText(sipShift)})` : ""} to compare
+            Under {MIN_CORRELATION_MONTHS} months of overlap with {flowName} YoY
+            {sipShift !== 0 ? ` (${flowShiftText(sipShift, flowName)})` : ""} to compare
           </span>
         )}
       </div>
@@ -691,8 +716,32 @@ function TrendPanel({
   const [aumLineView, setAumLineView] = useState<"avg" | "daily">("avg");
   // What the trend chart draws (2026-12-07, the user's dropdown): industry SIP,
   // or the selected AMC's daily AUM on an N-day average (Avg days is typed).
-  const [basis, setBasis] = useState<"sip" | "aum">("sip");
+  // Net flows added 2026-12-08 (the user's call): industry equity net flows, drawn like the SIP.
+  const [basis, setBasis] = useState<"sip" | "aum" | "netflow">("sip");
   const aumOn = basis === "aum" && amc !== null;
+  const netOn = basis === "netflow";
+  const flowName = netOn ? "Net flow" : "SIP";
+  const flowTitle = netOn ? "Industry equity net flows" : "Industry SIP";
+  // The monthly charts average whole months: Avg months, typed, each chart its
+  // own box (2026-12-08, the user's call: SIP opens on 1, net flows on 3).
+  const [monthsText, setMonthsText] = useState<Record<"sip" | "netflow", string>>({
+    sip: String(DEFAULT_AVG_MONTHS),
+    netflow: String(DEFAULT_NET_FLOW_AVG_MONTHS),
+  });
+  const flowKey = netOn ? "netflow" : "sip";
+  const avgMonthsText = monthsText[flowKey];
+  const setAvgMonthsText = (v: string) => setMonthsText((t) => ({ ...t, [flowKey]: v }));
+  const avgMonths = useMemo(
+    () =>
+      clampAvgMonths(
+        avgMonthsText.trim() === "" || Number(avgMonthsText) === 0
+          ? netOn
+            ? DEFAULT_NET_FLOW_AVG_MONTHS
+            : DEFAULT_AVG_MONTHS
+          : Number(avgMonthsText)
+      ),
+    [avgMonthsText, netOn]
+  );
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
   // An empty or zero box (mid-typing) keeps the default rather than jumping to a 1-day window.
   const avgDays = useMemo(
@@ -703,7 +752,10 @@ function TrendPanel({
   // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
   const [gpeOn, setGpeOn] = useState(true);
   const { data: valuation, error: valuationError } = useAmcValuation(amc && (shown.pe || gpeOn) ? amc.slug : null);
-  const full = useMemo(() => buildSeries(points), [points]);
+  const full = useMemo(
+    () => buildMonthlyFlowSeries(points, netOn ? "equityNetFlowsCr" : "sipContributionsCr", avgMonths),
+    [points, netOn, avgMonths]
+  );
   const startKey = allWindow ? monthKey(allWindow.from) : null;
   const { series, capped } = useMemo(() => {
     // A From date keeps its month onward (monthly data: 15 Jun 2024 keeps June).
@@ -757,7 +809,7 @@ function TrendPanel({
     });
   }, [series, full, months, sipShift]);
   const sipMonthAt = (x: string) =>
-    sipShift === 0 ? monthLabel(x) : `${monthLabel(shiftMonth(x, -sipShift))} SIP, drawn at ${monthLabel(x)}`;
+    sipShift === 0 ? monthLabel(x) : `${monthLabel(shiftMonth(x, -sipShift))} ${flowName}, drawn at ${monthLabel(x)}`;
   // The axes cover what's drawn: a shift can bring in SIP from outside the window.
   const shownYoyScale =
     sipShift === 0 ? yoyScale : niceScale([...plotted.flatMap((p) => (p.yoyPct === null ? [] : [p.yoyPct])), ...bandValues]);
@@ -842,13 +894,13 @@ function TrendPanel({
     }
     const sipAt = new Map(plotted.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const])));
     if (lineView === "daily") return growthOverPe(pe, (d) => sipAt.get(d.slice(0, 7)));
-    const peMonthly = completeMonthlyAverages(pe, runningMonth);
+    const peMonthly = rollMonthlyAverages(completeMonthlyAverages(pe, runningMonth), avgMonths);
     const monthRows = months.flatMap((m) => {
       const v = peMonthly.get(m);
       return v === undefined ? [] : [{ date: m, value: v }];
     });
     return growthOverPe(monthRows, (m) => sipAt.get(m));
-  }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months]);
+  }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months, avgMonths]);
   const overlayKeys = COMPARE_KEYS;
   const stickyTop = useSiteHeaderHeight();
 
@@ -864,7 +916,10 @@ function TrendPanel({
           </>
         ) : (
           <>
-            Industry SIP contributions · trend <span className="pl-band-unit">₹ Cr · AMFI · data to {monthLabel(latest)}</span>
+            {netOn ? "Industry equity net flows" : "Industry SIP contributions"} · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
+            <span className="pl-band-unit">
+              ₹ Cr · AMFI{avgMonths > 1 ? ` · ${avgMonths}-month average` : ""} · data to {monthLabel(latest)}
+            </span>
           </>
         )}
       </div>
@@ -872,13 +927,34 @@ function TrendPanel({
         <div className="is-ctrl">
           <label className="is-basis">
             Chart
-            <select value={basis} onChange={(e) => setBasis(e.target.value as "sip" | "aum")} aria-label="What the trend chart shows">
+            <select
+              value={basis}
+              onChange={(e) => setBasis(e.target.value as "sip" | "aum" | "netflow")}
+              aria-label="What the trend chart shows"
+            >
               <option value="sip">Industry SIP growth</option>
               <option value="aum" disabled={!amc}>
                 {amc ? amc.name : "AMC"} AUM YoY growth
               </option>
+              <option value="netflow">Industry net flows growth</option>
             </select>
           </label>
+          {!aumOn && (
+            <label className="is-avg">
+              Avg months
+              <input
+                type="number"
+                inputMode="numeric"
+                min={MIN_AVG_MONTHS}
+                max={MAX_AVG_MONTHS}
+                step={1}
+                value={avgMonthsText}
+                onChange={(e) => setAvgMonthsText(e.target.value)}
+                onBlur={() => setAvgMonthsText(String(avgMonths))}
+                aria-label="Months in the average"
+              />
+            </label>
+          )}
           {aumOn && (
             <label className="is-avg">
               Avg days
@@ -923,7 +999,9 @@ function TrendPanel({
                 aria-pressed={shown[k]}
                 disabled={!amc}
                 onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
-                title={amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the SIP chart` : "Loading the AMC's data…"}
+                title={
+                  amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the ${aumOn ? "AUM" : flowName} chart` : "Loading the AMC's data…"
+                }
               >
                 <span className="is-sw" style={{ background: OVERLAY_COLOR[k] }} />
                 {OVERLAY_LABEL[k]}
@@ -934,7 +1012,7 @@ function TrendPanel({
               aria-pressed={gpeOn}
               disabled={!amc}
               onClick={() => setGpeOn((v) => !v)}
-              title={amc ? `Show ${aumOn ? "AUM" : "SIP"} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
+              title={amc ? `Show ${aumOn ? "AUM" : flowName} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
             >
               <span className="is-sw" style={{ background: GPE_COLOR }} />
               Growth ÷ PE
@@ -964,22 +1042,22 @@ function TrendPanel({
           )}
           {!aumOn && (
             <>
-              <span>SIP lead / lag</span>
-              <span className="is-seg is-step" role="group" aria-label="SIP lead or lag, in months">
+              <span>{flowName} lead / lag</span>
+              <span className="is-seg is-step" role="group" aria-label={`${flowName} lead or lag, in months`}>
                 <button
                   type="button"
-                  aria-label="Shift SIP one month earlier"
+                  aria-label={`Shift ${flowName} one month earlier`}
                   disabled={sipShift <= -MAX_SIP_SHIFT_MONTHS}
                   onClick={() => setSipShift((s) => Math.max(-MAX_SIP_SHIFT_MONTHS, s - 1))}
                 >
                   −
                 </button>
-                <output aria-live="polite" title={sipShiftText(sipShift)}>
+                <output aria-live="polite" title={flowShiftText(sipShift, flowName)}>
                   {sipShift === 0 ? "0" : `${sipShift > 0 ? "+" : "−"}${Math.abs(sipShift)}`} mo
                 </output>
                 <button
                   type="button"
-                  aria-label="Shift SIP one month later"
+                  aria-label={`Shift ${flowName} one month later`}
                   disabled={sipShift >= MAX_SIP_SHIFT_MONTHS}
                   onClick={() => setSipShift((s) => Math.min(MAX_SIP_SHIFT_MONTHS, s + 1))}
                 >
@@ -989,7 +1067,7 @@ function TrendPanel({
                   Reset
                 </button>
               </span>
-              <span>{sipShiftText(sipShift)}</span>
+              <span>{flowShiftText(sipShift, flowName)}</span>
             </>
           )}
         </div>
@@ -1010,7 +1088,7 @@ function TrendPanel({
                 <>
                   {" "}
                   · line drawn {Math.abs(sipShift)} month
-                  {Math.abs(sipShift) === 1 ? "" : "s"} {sipShift > 0 ? "later" : "earlier"} ({sipShiftText(sipShift)})
+                  {Math.abs(sipShift) === 1 ? "" : "s"} {sipShift > 0 ? "later" : "earlier"} ({flowShiftText(sipShift, flowName)})
                 </>
               )}
             </p>
@@ -1031,7 +1109,10 @@ function TrendPanel({
                   <Tooltip
                     contentStyle={tooltipStyle}
                     labelFormatter={(k) => sipMonthAt(String(k))}
-                    formatter={(v) => [typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—", "SIP"]}
+                    formatter={(v) => [
+                      typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—",
+                      avgMonths > 1 ? `${flowName} (${avgMonths}M avg)` : flowName,
+                    ]}
                   />
                   <Line
                     type="monotone"
@@ -1060,7 +1141,7 @@ function TrendPanel({
                         active={p.active}
                         payload={p.payload}
                         label={p.label}
-                        title="Industry SIP YoY"
+                        title={`${flowTitle} YoY${avgMonths > 1 ? ` (${avgMonths}M avg)` : ""}`}
                         valueName="YoY"
                         when={sipMonthAt}
                         fmt={pctText}
@@ -1116,15 +1197,17 @@ function TrendPanel({
               aumYoy={aumYoy}
               avgDays={avgDays}
               lineAvgDays={aumLineView === "avg" ? avgDays : null}
+              flowName={flowName}
+              avgMonths={avgMonths}
             />
           ))}
       {amc && gpeOn && (
         <GrowthPeChart
-          title={`${aumOn ? "AUM YoY" : "Industry SIP YoY"} ÷ PE · ${amc.name}`}
+          title={`${aumOn ? "AUM YoY" : `${flowTitle} YoY`} ÷ PE · ${amc.name}`}
           what={
             aumOn
               ? `${amc.name} AUM YoY (${avgDays}D avg, % points) ÷ TTM PE (${aumLineView === "avg" ? `${avgDays}-trading-day average` : "each day's value"}), daily`
-              : `Industry SIP YoY (% points${sipShift !== 0 ? `, ${sipShiftText(sipShift)}` : ""}) ÷ ${amc.name} TTM PE (${lineView === "daily" ? "each day's value, daily" : "month averages"})`
+              : `${flowTitle} YoY (${avgMonths > 1 ? `${avgMonths}M avg, ` : ""}% points${sipShift !== 0 ? `, ${flowShiftText(sipShift, flowName)}` : ""}) ÷ ${amc.name} TTM PE (${lineView === "daily" ? "each day's value, daily" : avgMonths > 1 ? `${avgMonths}-month averages` : "month averages"})`
           }
           rows={gpeRows ?? []}
           daily={gpeDaily}
@@ -1231,6 +1314,9 @@ export function IndustrySipView({
         averaged over the last N trading days (the Avg days box, counted in sessions like the Ratio and Regression moving averages) against
         the N sessions ending on the same date a year earlier; the AMC lines are then put on the same N-session average, day by day, and
         Corr and R² compare them with AUM YoY over those days. It starts about a year and N sessions after the daily AUM history does.
+        Industry net flows growth draws AMFI&apos;s monthly net inflow into equity-oriented schemes the same way as SIP. On both monthly
+        charts, Avg months averages the last N months and compares them with the same N months a year earlier (SIP opens on 1, net flows on
+        3); the PE and Ratio month averages are put on the same N months. A month whose year-earlier average isn&apos;t positive has no YoY.
       </p>
     </div>
   );
