@@ -663,7 +663,12 @@
 .aa .is-ov { border-top: 1px solid var(--pl-ledger-rule); }
 .aa .is-ov-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 8px 12px 0; font-size: 12px; color: var(--pl-color-text-muted); }
 .aa .is-ov-head b { font: 600 12px/1.3 var(--pl-font-condensed); letter-spacing: 0.04em; text-transform: uppercase; }
-.aa .is-ov-chart { height: 180px; padding: 4px 12px 10px; }
+.aa .is-ov-chart { height: 280px; padding: 4px 12px 10px; }
+.aa .is-basis { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
+.aa .is-basis select { height: 26px; padding: 0 6px; border: 1px solid var(--pl-ledger-head); border-radius: 0; background: var(--pl-color-bg-card); color: var(--pl-color-text); font: 600 11.5px/1 var(--pl-font-condensed); letter-spacing: 0.04em; text-transform: uppercase; cursor: pointer; }
+.aa .is-avg { display: inline-flex; align-items: center; gap: 6px; }
+.aa .is-avg input { width: 64px; height: 26px; padding: 0 6px; border: 1px solid var(--pl-color-border); border-radius: 0; background: var(--pl-color-bg-card); color: var(--pl-color-text); font: 600 12px/1 var(--pl-font-condensed); text-align: right; }
+.aa .is-avg input:focus-visible { outline: 2px solid var(--pl-color-primary); outline-offset: 0; }
 .aa .is-sw { display: inline-block; width: 12px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 1px; }
 .aa .is-seg button:disabled { opacity: 0.45; cursor: not-allowed; }
 /* SIP lead / lag stepper: − [shift] + Reset. */
@@ -674,7 +679,7 @@
 .aa .is-tip-row { display: grid; grid-template-columns: 56px 1fr auto; gap: 8px; line-height: 1.5; }
 .aa .is-tip-row b { text-align: right; font-weight: 600; }
 .aa .is-tip-val { border-bottom: 1px solid #eef0f3; padding-bottom: 3px; margin-bottom: 3px; }
-@media (max-width: 700px) { .aa .is-ov-chart { height: 150px; padding: 2px 4px 8px; } }
+@media (max-width: 700px) { .aa .is-ov-chart { height: 220px; padding: 2px 4px 8px; } }
 
 /* AUM Predictor: the what-if and the live fair value, one under the other. */
 .aa .aa-stack { display: grid; gap: 16px; }
