@@ -32,6 +32,15 @@ export interface HistoricalBackfillResult {
   lastWrittenDate: string | null;
   priceFloorDate: string | null;
   warnings: string[];
+  /** The rows computed for the window (written unless `dryRun`). */
+  rows: { snapshotDate: string; estimatedAumCr: number }[];
+}
+
+/** One monthly anchor as the compounding reads it. */
+export interface HistoricalAumAnchorInput {
+  reportMonth: string;
+  monthEndDate: string;
+  exitAumCr: number | string;
 }
 
 export interface HistoricalBackfillOptions {
@@ -46,6 +55,11 @@ export interface HistoricalBackfillOptions {
   // touching rows outside that window.
   minDate?: string;
   maxDate?: string;
+  // Use these anchors instead of reading amc_historical_aum_anchor -- lets
+  // a backfill preview corrected/added months before writing them.
+  anchorsOverride?: HistoricalAumAnchorInput[];
+  // Compute and return the rows without writing anything.
+  dryRun?: boolean;
 }
 
 /**
@@ -77,21 +91,23 @@ export async function computeHistoricalAumEstimates(
   options?: HistoricalBackfillOptions
 ): Promise<HistoricalBackfillResult> {
   const warnings: string[] = [];
-  const anchors = await db
-    .select()
-    .from(amcHistoricalAumAnchor)
-    .where(eq(amcHistoricalAumAnchor.amcId, amcId))
-    .orderBy(asc(amcHistoricalAumAnchor.monthEndDate));
+  const anchors: HistoricalAumAnchorInput[] = options?.anchorsOverride
+    ? [...options.anchorsOverride].sort((a, b) => (a.monthEndDate < b.monthEndDate ? -1 : a.monthEndDate > b.monthEndDate ? 1 : 0))
+    : await db
+        .select()
+        .from(amcHistoricalAumAnchor)
+        .where(eq(amcHistoricalAumAnchor.amcId, amcId))
+        .orderBy(asc(amcHistoricalAumAnchor.monthEndDate));
 
   if (anchors.length < 2) {
     warnings.push(`Only ${anchors.length} anchor(s) found -- need at least 2 to compound between.`);
-    return { amcId, anchorsUsed: anchors.length, segmentsComputed: 0, rowsWritten: 0, firstWrittenDate: null, lastWrittenDate: null, priceFloorDate: null, warnings };
+    return { amcId, anchorsUsed: anchors.length, segmentsComputed: 0, rowsWritten: 0, firstWrittenDate: null, lastWrittenDate: null, priceFloorDate: null, warnings, rows: [] };
   }
 
   const [listedStock] = await db.select({ isin: amcListedStock.isin }).from(amcListedStock).where(eq(amcListedStock.amcId, amcId));
   if (!listedStock) {
     warnings.push("No amc_listed_stock row for this AMC -- skipped (no share price to ever truncate against).");
-    return { amcId, anchorsUsed: anchors.length, segmentsComputed: 0, rowsWritten: 0, firstWrittenDate: null, lastWrittenDate: null, priceFloorDate: null, warnings };
+    return { amcId, anchorsUsed: anchors.length, segmentsComputed: 0, rowsWritten: 0, firstWrittenDate: null, lastWrittenDate: null, priceFloorDate: null, warnings, rows: [] };
   }
 
   const [earliestPrice] = await db
@@ -103,7 +119,7 @@ export async function computeHistoricalAumEstimates(
 
   if (!earliestPrice) {
     warnings.push("No isin_daily_price rows yet for this AMC's own stock -- skipped. Ingest share price data first.");
-    return { amcId, anchorsUsed: anchors.length, segmentsComputed: 0, rowsWritten: 0, firstWrittenDate: null, lastWrittenDate: null, priceFloorDate: null, warnings };
+    return { amcId, anchorsUsed: anchors.length, segmentsComputed: 0, rowsWritten: 0, firstWrittenDate: null, lastWrittenDate: null, priceFloorDate: null, warnings, rows: [] };
   }
   const priceFloorDate = earliestPrice.snapshotDate;
 
@@ -162,7 +178,7 @@ export async function computeHistoricalAumEstimates(
     segmentsComputed++;
   }
 
-  for (let i = 0; i < rowsToWrite.length; i += BATCH_SIZE) {
+  for (let i = 0; !options?.dryRun && i < rowsToWrite.length; i += BATCH_SIZE) {
     const batch = rowsToWrite.slice(i, i + BATCH_SIZE);
     await db
       .insert(amcHistoricalAumEstimate)
@@ -182,10 +198,11 @@ export async function computeHistoricalAumEstimates(
     amcId,
     anchorsUsed: anchors.length,
     segmentsComputed,
-    rowsWritten: rowsToWrite.length,
+    rowsWritten: options?.dryRun ? 0 : rowsToWrite.length,
     firstWrittenDate: rowsToWrite[0]?.snapshotDate ?? null,
     lastWrittenDate: rowsToWrite[rowsToWrite.length - 1]?.snapshotDate ?? null,
     priceFloorDate,
     warnings,
+    rows: rowsToWrite.map((r) => ({ snapshotDate: r.snapshotDate, estimatedAumCr: Number(r.estimatedAumCr) })),
   };
 }
