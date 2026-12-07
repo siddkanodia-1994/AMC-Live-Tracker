@@ -74,7 +74,10 @@ const meanSd = meanSdPopulation;
 
 // Round axis ends and ticks to a 1 / 2 / 2.5 / 5 step, so the axis reads
 // 10,000 / 20,000 rather than the padded data range's own odd ends.
-function niceScale(values: number[]): { domain: [number, number]; ticks: number[] } {
+function niceScale(values: number[]): {
+  domain: [number, number];
+  ticks: number[];
+} {
   if (values.length === 0) return { domain: [0, 1], ticks: [0, 1] };
   const lo = Math.min(...values);
   const hi = Math.max(...values);
@@ -130,8 +133,16 @@ export interface SipCompareAmc {
   extraLagDays: number;
 }
 
-const OVERLAY_LABEL: Record<SipOverlayKey, string> = { ratio: "Ratio", regression: "Regression ratio", pe: "PE ratio" };
-const OVERLAY_COLOR: Record<SipOverlayKey, string> = { ratio: "#d97706", regression: "#7c3aed", pe: "#059669" };
+const OVERLAY_LABEL: Record<SipOverlayKey, string> = {
+  ratio: "Ratio",
+  regression: "Regression ratio",
+  pe: "PE ratio",
+};
+const OVERLAY_COLOR: Record<SipOverlayKey, string> = {
+  ratio: "#d97706",
+  regression: "#7c3aed",
+  pe: "#059669",
+};
 const OVERLAY_VALUE: Record<SipOverlayKey, (v: number) => string> = {
   ratio: (v) => v.toFixed(5),
   regression: (v) => v.toFixed(3),
@@ -151,7 +162,12 @@ const AUM_COLOR = "#0e7490";
 
 function dayText(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function dayLabel(date: string): string {
@@ -245,7 +261,12 @@ function OverlayChart({
   const monthly = useMemo(() => (rows ? completeMonthlyAverages(rows, runningMonth) : null), [rows, runningMonth]);
   const corr = monthly ? shiftedSipCorrelation(sipYoyAll, monthly, months, sipShift) : null;
   const data = useMemo(
-    () => (!rows || !monthly ? [] : daily ? rows.map((r) => ({ key: r.date, v: r.value })) : months.map((m) => ({ key: m, v: monthly.get(m) ?? null }))),
+    () =>
+      !rows || !monthly
+        ? []
+        : daily
+          ? rows.map((r) => ({ key: r.date, v: r.value }))
+          : months.map((m) => ({ key: m, v: monthly.get(m) ?? null })),
     [rows, monthly, daily, months]
   );
   // Daily: one tick per month at its first session, so two ticks never read the same month.
@@ -277,8 +298,8 @@ function OverlayChart({
           {OVERLAY_LABEL[k]} · {amc.name}
         </b>
         <span>
-          {what} · {vsAum ? `${avgDays}-day average, daily` : daily ? "daily, to the latest close" : "month averages"} · bands: Mean ±1 / ±2 SD of the{" "}
-          {daily ? "days" : "months"} shown
+          {what} · {vsAum ? `${avgDays}-day average, daily` : daily ? "daily, to the latest close" : "month averages"} · bands: Mean ±1 / ±2
+          SD of the {daily ? "days" : "months"} shown
         </span>
         {failed ? (
           <span>Couldn&apos;t load the {OVERLAY_LABEL[k]} data</span>
@@ -287,7 +308,8 @@ function OverlayChart({
         ) : vsAum ? (
           aumCorr ? (
             <span>
-              vs AUM YoY ({avgDays}D avg): Corr <strong>{signed(aumCorr.r)}</strong> · R² <strong>{aumCorr.r2.toFixed(2)}</strong> · {aumCorr.n} days
+              vs AUM YoY ({avgDays}D avg): Corr <strong>{signed(aumCorr.r)}</strong> · R² <strong>{aumCorr.r2.toFixed(2)}</strong> ·{" "}
+              {aumCorr.n} days
             </span>
           ) : (
             <span>Under {MIN_CORRELATION_DAYS} days of overlap with AUM YoY to compare</span>
@@ -299,7 +321,8 @@ function OverlayChart({
           </span>
         ) : (
           <span>
-            Under {MIN_CORRELATION_MONTHS} months of overlap with SIP YoY{sipShift !== 0 ? ` (${sipShiftText(sipShift)})` : ""} to compare
+            Under {MIN_CORRELATION_MONTHS} months of overlap with SIP YoY
+            {sipShift !== 0 ? ` (${sipShiftText(sipShift)})` : ""} to compare
           </span>
         )}
       </div>
@@ -322,7 +345,13 @@ function OverlayChart({
                 tick={{ fontSize: 11, fill: "#686b72" }}
                 minTickGap={daily ? 40 : 24}
               />
-              <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={OVERLAY_TICK[k]} tick={{ fontSize: 11, fill: "#686b72" }} width={48} />
+              <YAxis
+                domain={scale.domain}
+                ticks={scale.ticks}
+                tickFormatter={OVERLAY_TICK[k]}
+                tick={{ fontSize: 11, fill: "#686b72" }}
+                width={48}
+              />
               <Tooltip
                 content={(p) => (
                   <LevelsTooltip
@@ -344,10 +373,23 @@ function OverlayChart({
                     y={stats.mean + b.k * stats.sd}
                     stroke={b.color}
                     strokeDasharray={b.k === 0 ? undefined : "4 4"}
-                    label={{ value: b.label, position: "right", fontSize: 10, fill: b.color }}
+                    label={{
+                      value: b.label,
+                      position: "right",
+                      fontSize: 10,
+                      fill: b.color,
+                    }}
                   />
                 ))}
-              <Line type="monotone" dataKey="v" stroke={OVERLAY_COLOR[k]} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
+              <Line
+                type="monotone"
+                dataKey="v"
+                stroke={OVERLAY_COLOR[k]}
+                strokeWidth={2}
+                dot={false}
+                connectNulls
+                isAnimationActive={false}
+              />
             </LineChart>
           </ResponsiveContainer>
         )}
@@ -356,26 +398,33 @@ function OverlayChart({
   );
 }
 
-// The AMC's daily AUM YoY on an N-day average (2026-12-07, the user's
-// design): each session's average AUM over its last N days against the same
-// N days a year earlier, with Mean ±1 / ±2 SD of the days shown.
-function AumYoyChart({
+// The trend chart's AUM basis (2026-12-07, the user's design): the AMC's
+// daily equity AUM on an N-day average. YoY %: each session's average over
+// its last N days against the same N days a year earlier, with Mean ±1 / ±2
+// SD of the days shown; Absolute: the N-day average itself, in ₹ Cr.
+function AumMainChart({
   amc,
-  rows,
+  yoyRows,
+  absRows,
+  mode,
   avgDays,
   firstPossible,
 }: {
   amc: SipCompareAmc;
-  rows: DatedValue[];
+  yoyRows: DatedValue[];
+  absRows: DatedValue[];
+  mode: "abs" | "yoy";
   avgDays: number;
   /** The first date the history allows for this N. */
   firstPossible: string | null;
 }) {
+  const rows = mode === "yoy" ? yoyRows : absRows;
   const values = rows.map((r) => r.value);
-  const stats = meanSd(values);
-  const current = values.at(-1) ?? null;
+  const yoyValues = yoyRows.map((r) => r.value);
+  const stats = meanSd(yoyValues);
+  const current = yoyValues.at(-1) ?? null;
   const z = stats && current !== null && stats.sd > 0 ? (current - stats.mean) / stats.sd : null;
-  const scale = niceScale([...values, ...(stats ? BANDS.map((b) => stats.mean + b.k * stats.sd) : [])]);
+  const scale = niceScale(mode === "yoy" ? [...values, ...(stats ? BANDS.map((b) => stats.mean + b.k * stats.sd) : [])] : values);
   const data = rows.map((r) => ({ key: r.date, v: r.value }));
   const ticks = useMemo(() => {
     const firsts: string[] = [];
@@ -388,20 +437,13 @@ function AumYoyChart({
     return firsts;
   }, [rows]);
   const historyStart = amc.entry.aumHistory[0]?.date ?? null;
+  const days = `${avgDays} day${avgDays === 1 ? "" : "s"}`;
   return (
-    <div className="is-ov is-ov-aum" aria-label={`AUM YoY · ${amc.name}`}>
-      <div className="is-ov-head">
-        <b style={{ color: AUM_COLOR }}>
-          <span className="is-sw" style={{ background: AUM_COLOR }} />
-          AUM YoY · {amc.name}
-        </b>
-        <span>
-          Avg daily equity AUM over the last {avgDays} day{avgDays === 1 ? "" : "s"} vs the same {avgDays} day{avgDays === 1 ? "" : "s"} a year
-          earlier · daily
-        </span>
+    <>
+      <p className="is-read">
         {stats && current !== null && (
-          <span>
-            Mean {pctText(stats.mean)} · Current <strong>{pctText(current)}</strong>
+          <>
+            Mean YoY {pctText(stats.mean)} · Current {pctText(current)}
             {z !== null && (
               <>
                 {" "}
@@ -412,29 +454,33 @@ function AumYoyChart({
                 </span>
               </>
             )}{" "}
-            · {stats.n} days
-          </span>
+            · {stats.n} days ·{" "}
+          </>
         )}
-        {historyStart && firstPossible && (
-          <span>
-            Starts {dayText(firstPossible)} (daily AUM from {dayText(historyStart)}, so the first whole year-earlier {avgDays}-day window ends then)
-          </span>
+        {mode === "yoy"
+          ? `Avg daily equity AUM over the last ${days} vs the same ${days} a year earlier`
+          : `Avg daily equity AUM over the last ${days}`}
+        {historyStart && firstPossible && mode === "yoy" && (
+          <>
+            {" "}
+            · starts {dayText(firstPossible)} (daily AUM from {dayText(historyStart)})
+          </>
         )}
-      </div>
-      <div className="is-ov-chart is-ov-chart-aum">
+      </p>
+      <div className="is-chart">
         {data.length === 0 ? (
-          <p className="aa-note">No AUM YoY in this range: the daily AUM history needs a year plus {avgDays} days behind each point.</p>
+          <p className="aa-note">No AUM YoY in this range: the daily AUM history needs a year plus {days} behind each point.</p>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={data} margin={{ top: 8, right: 48, left: 8, bottom: 4 }} syncId={AUM_SYNC_ID} syncMethod="value">
+            <LineChart data={data} margin={{ top: 12, right: 48, left: 8, bottom: 4 }} syncId={AUM_SYNC_ID} syncMethod="value">
               <CartesianGrid stroke="#eef0f3" vertical={false} />
               <XAxis dataKey="key" ticks={ticks} tickFormatter={dayLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={40} />
               <YAxis
                 domain={scale.domain}
                 ticks={scale.ticks}
-                tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
+                tickFormatter={(v: number) => (mode === "yoy" ? `${Math.round(v * 100)}%` : formatLedgerInr(v))}
                 tick={{ fontSize: 11, fill: "#686b72" }}
-                width={48}
+                width={mode === "yoy" ? 48 : 72}
               />
               <Tooltip
                 content={(p) => (
@@ -442,22 +488,28 @@ function AumYoyChart({
                     active={p.active}
                     payload={p.payload}
                     label={p.label}
-                    title={`AUM YoY · ${amc.name} · ${avgDays}D avg`}
-                    valueName="YoY"
+                    title={`${amc.name} AUM · ${avgDays}D avg`}
+                    valueName={mode === "yoy" ? "YoY" : "₹ Cr"}
                     when={(key) => dayText(key)}
-                    fmt={pctText}
-                    stats={stats}
+                    fmt={mode === "yoy" ? pctText : (v) => formatLedgerInr(v)}
+                    stats={mode === "yoy" ? stats : null}
                   />
                 )}
               />
-              {stats &&
+              {mode === "yoy" &&
+                stats &&
                 BANDS.map((b) => (
                   <ReferenceLine
                     key={b.key}
                     y={stats.mean + b.k * stats.sd}
                     stroke={b.color}
                     strokeDasharray={b.k === 0 ? undefined : "4 4"}
-                    label={{ value: b.label, position: "right", fontSize: 10, fill: b.color }}
+                    label={{
+                      value: b.label,
+                      position: "right",
+                      fontSize: 10,
+                      fill: b.color,
+                    }}
                   />
                 ))}
               <Line type="monotone" dataKey="v" stroke={AUM_COLOR} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
@@ -465,7 +517,7 @@ function AumYoyChart({
           </ResponsiveContainer>
         )}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -482,16 +534,25 @@ function TrendPanel({
   allWindow: FitHistoryWindow | null;
   amc: SipCompareAmc | null;
 }) {
-  const [picked, setPicked] = useState<{ range: RangeOption; under: RangeOption } | null>(null);
+  const [picked, setPicked] = useState<{
+    range: RangeOption;
+    under: RangeOption;
+  } | null>(null);
   const range = picked && picked.under === followRange ? picked.range : followRange;
   const setRange = (v: RangeOption) => setPicked({ range: v, under: followRange });
   // YoY % opens first (2026-12-03, the user's call); Absolute is one click away.
   const [mode, setMode] = useState<"abs" | "yoy">("yoy");
   // Opens with the PE chart only, in Monthly view (2026-12-03, the user's call).
-  const [shown, setShown] = useState<Record<SipOverlayKey, boolean>>({ ratio: false, regression: false, pe: true });
+  const [shown, setShown] = useState<Record<SipOverlayKey, boolean>>({
+    ratio: false,
+    regression: false,
+    pe: true,
+  });
   const [lineView, setLineView] = useState<"monthly" | "daily">("monthly");
-  // AUM YoY on an N-day average (2026-12-07): off until picked; Avg days is typed.
-  const [aumOn, setAumOn] = useState(false);
+  // What the trend chart draws (2026-12-07, the user's dropdown): industry SIP,
+  // or the selected AMC's daily AUM on an N-day average (Avg days is typed).
+  const [basis, setBasis] = useState<"sip" | "aum">("sip");
+  const aumOn = basis === "aum" && amc !== null;
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
   const avgDays = useMemo(() => clampAvgDays(Number(avgText)), [avgText]);
   const anyShown = SIP_OVERLAY_KEYS.some((k) => shown[k]);
@@ -504,9 +565,15 @@ function TrendPanel({
     const months = rangeMonths(range);
     const last = from ? full.filter((p) => p.key >= monthKey(from)) : months ? full.slice(-months) : full;
     const isCapped = startKey !== null && last.length > 0 && last[0].key < startKey;
-    return { series: isCapped ? last.filter((p) => p.key >= startKey) : last, capped: isCapped };
+    return {
+      series: isCapped ? last.filter((p) => p.key >= startKey) : last,
+      capped: isCapped,
+    };
   }, [full, range, startKey]);
-  const rangeOptions = RANGE_OPTIONS.map((o) => ({ value: o.value, label: o.value === "all" ? allRangeLabel(allWindow) : o.label }));
+  const rangeOptions = RANGE_OPTIONS.map((o) => ({
+    value: o.value,
+    label: o.value === "all" ? allRangeLabel(allWindow) : o.label,
+  }));
   const yoys = series.map((p) => p.yoyPct).filter((v): v is number => v !== null);
   const stats = meanSd(yoys);
   const current = yoys.at(-1) ?? null;
@@ -514,7 +581,12 @@ function TrendPanel({
   const bandValues = stats ? BANDS.map((b) => stats.mean + b.k * stats.sd) : [];
   const absScale = niceScale(series.map((p) => p.value));
   const yoyScale = niceScale([...yoys, ...bandValues]);
-  const tooltipStyle = { background: "#fff", border: "1px solid #d9d9d4", borderRadius: 0, fontSize: 12 };
+  const tooltipStyle = {
+    background: "#fff",
+    border: "1px solid #d9d9d4",
+    borderRadius: 0,
+    fontSize: 12,
+  };
 
   // The AMC lines: the Ratio and Regression tabs' own series on the toolbar's
   // Moving avg / AUM-only avg, and the PE chart's TTM PE (with today's live
@@ -538,9 +610,11 @@ function TrendPanel({
       return { key: x, value: src?.value ?? null, yoyPct: src?.yoyPct ?? null };
     });
   }, [series, full, months, sipShift]);
-  const sipMonthAt = (x: string) => (sipShift === 0 ? monthLabel(x) : `${monthLabel(shiftMonth(x, -sipShift))} SIP, drawn at ${monthLabel(x)}`);
+  const sipMonthAt = (x: string) =>
+    sipShift === 0 ? monthLabel(x) : `${monthLabel(shiftMonth(x, -sipShift))} SIP, drawn at ${monthLabel(x)}`;
   // The axes cover what's drawn: a shift can bring in SIP from outside the window.
-  const shownYoyScale = sipShift === 0 ? yoyScale : niceScale([...plotted.flatMap((p) => (p.yoyPct === null ? [] : [p.yoyPct])), ...bandValues]);
+  const shownYoyScale =
+    sipShift === 0 ? yoyScale : niceScale([...plotted.flatMap((p) => (p.yoyPct === null ? [] : [p.yoyPct])), ...bandValues]);
   const shownAbsScale = sipShift === 0 ? absScale : niceScale(plotted.flatMap((p) => (p.value === null ? [] : [p.value])));
   const windowStart = months.length ? `${months[0]}-01` : null;
   const lineRange: RangeOption = windowStart ? (`from:${windowStart}` as RangeOption) : range;
@@ -556,17 +630,34 @@ function TrendPanel({
     );
     return windowStart ? all.filter((r) => r.date >= windowStart) : all;
   }, [aumOn, amc, avgDays, windowStart]);
+  // Absolute on the AUM basis: the N-day average AUM itself, from the window's start.
+  const aumAbs = useMemo(() => {
+    if (!aumOn || !amc) return null;
+    const all = rollingAverage(
+      amc.entry.aumHistory.map((p) => ({ date: p.date, value: p.liveAumCr })),
+      avgDays
+    );
+    return windowStart ? all.filter((r) => r.date >= windowStart) : all;
+  }, [aumOn, amc, avgDays, windowStart]);
   // With AUM YoY on, the AMC lines are built from N−1 days before the window
   // (so the first day has a whole N-day average), put on the same N-day
   // average and cut to AUM YoY's dates, so every chart starts the same day.
   const lookbackStart = aumOn && windowStart ? addDays(windowStart, -(avgDays - 1)) : windowStart;
   const builtRange: RangeOption = aumOn && lookbackStart ? (`from:${lookbackStart}` as RangeOption) : lineRange;
   const lines = useMemo(() => {
-    const out: Record<SipOverlayKey, DatedValue[] | null> = { ratio: null, regression: null, pe: null };
+    const out: Record<SipOverlayKey, DatedValue[] | null> = {
+      ratio: null,
+      regression: null,
+      pe: null,
+    };
     if (!amc) return out;
     const { entry } = amc;
     if (shown.ratio) {
-      out.ratio = ratioDailySeries(entry.aumHistory, entry.stockPriceSeries, { maDays: amc.maDays, range: builtRange, aumOnlyAveraging: amc.aumOnlyAveraging });
+      out.ratio = ratioDailySeries(entry.aumHistory, entry.stockPriceSeries, {
+        maDays: amc.maDays,
+        range: builtRange,
+        aumOnlyAveraging: amc.aumOnlyAveraging,
+      });
     }
     if (shown.regression) {
       const fit = computeRegressionResult(entry.aumHistory, entry.stockPriceSeries, {
@@ -577,7 +668,10 @@ function TrendPanel({
       out.regression = regressionRatioSeries(fit);
     }
     if (shown.pe && valuation) {
-      out.pe = peDailySeries(withLiveValuationPoint(valuation.points, entry.stockPriceSeries.at(-1), entry.stockPriceSeries), lookbackStart);
+      out.pe = peDailySeries(
+        withLiveValuationPoint(valuation.points, entry.stockPriceSeries.at(-1), entry.stockPriceSeries),
+        lookbackStart
+      );
     }
     if (aumYoy) {
       const from = aumYoy[0]?.date ?? null;
@@ -592,9 +686,45 @@ function TrendPanel({
   return (
     <section className="pl-panel" aria-label="Industry SIP trend">
       <div className="pl-band">
-        Industry SIP contributions · trend <span className="pl-band-unit">₹ Cr · AMFI · data to {monthLabel(latest)}</span>
+        {aumOn && amc ? (
+          <>
+            {amc.name} equity AUM · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
+            <span className="pl-band-unit">
+              ₹ Cr · {avgDays}-day average · daily to {amc.entry.aumHistory.at(-1) ? dayText(amc.entry.aumHistory.at(-1)!.date) : "—"}
+            </span>
+          </>
+        ) : (
+          <>
+            Industry SIP contributions · trend <span className="pl-band-unit">₹ Cr · AMFI · data to {monthLabel(latest)}</span>
+          </>
+        )}
       </div>
       <div className="is-ctrl">
+        <label className="is-basis">
+          Chart
+          <select value={basis} onChange={(e) => setBasis(e.target.value as "sip" | "aum")} aria-label="What the trend chart shows">
+            <option value="sip">Industry SIP growth</option>
+            <option value="aum" disabled={!amc}>
+              {amc ? amc.name : "AMC"} AUM YoY growth
+            </option>
+          </select>
+        </label>
+        {aumOn && (
+          <label className="is-avg">
+            Avg days
+            <input
+              type="number"
+              inputMode="numeric"
+              min={MIN_AVG_DAYS}
+              max={MAX_AVG_DAYS}
+              step={1}
+              value={avgText}
+              onChange={(e) => setAvgText(e.target.value)}
+              onBlur={() => setAvgText(String(avgDays))}
+              aria-label="Days in the average"
+            />
+          </label>
+        )}
         <span>Range</span>
         <Segment label="Date range" options={rangeOptions} value={range} onChange={setRange} />
         <span className="is-seg">
@@ -616,16 +746,6 @@ function TrendPanel({
       <div className="is-ctrl">
         <span>Compare {amc ? amc.name : ""}</span>
         <span className="is-seg" role="group" aria-label="Compare with the AMC's lines">
-          <button
-            type="button"
-            aria-pressed={aumOn}
-            disabled={!amc}
-            onClick={() => setAumOn((v) => !v)}
-            title={amc ? `Show ${amc.name}'s daily AUM YoY on an N-day average` : "Loading the AMC's data…"}
-          >
-            <span className="is-sw" style={{ background: AUM_COLOR }} />
-            AUM YoY
-          </button>
           {SIP_OVERLAY_KEYS.map((k) => (
             <button
               key={k}
@@ -640,22 +760,6 @@ function TrendPanel({
             </button>
           ))}
         </span>
-        {aumOn && (
-          <label className="is-avg">
-            Avg days
-            <input
-              type="number"
-              inputMode="numeric"
-              min={MIN_AVG_DAYS}
-              max={MAX_AVG_DAYS}
-              step={1}
-              value={avgText}
-              onChange={(e) => setAvgText(e.target.value)}
-              onBlur={() => setAvgText(String(avgDays))}
-              aria-label="Days in the average"
-            />
-          </label>
-        )}
         {anyShown && !aumOn && (
           <Segment
             label="AMC lines"
@@ -667,110 +771,141 @@ function TrendPanel({
             onChange={setLineView}
           />
         )}
-        <span>SIP lead / lag</span>
-        <span className="is-seg is-step" role="group" aria-label="SIP lead or lag, in months">
-          <button
-            type="button"
-            aria-label="Shift SIP one month earlier"
-            disabled={sipShift <= -MAX_SIP_SHIFT_MONTHS}
-            onClick={() => setSipShift((s) => Math.max(-MAX_SIP_SHIFT_MONTHS, s - 1))}
-          >
-            −
-          </button>
-          <output aria-live="polite" title={sipShiftText(sipShift)}>
-            {sipShift === 0 ? "0" : `${sipShift > 0 ? "+" : "−"}${Math.abs(sipShift)}`} mo
-          </output>
-          <button
-            type="button"
-            aria-label="Shift SIP one month later"
-            disabled={sipShift >= MAX_SIP_SHIFT_MONTHS}
-            onClick={() => setSipShift((s) => Math.min(MAX_SIP_SHIFT_MONTHS, s + 1))}
-          >
-            +
-          </button>
-          <button type="button" disabled={sipShift === 0} onClick={() => setSipShift(0)}>
-            Reset
-          </button>
-        </span>
-        <span>{sipShiftText(sipShift)}</span>
+        {!aumOn && (
+          <>
+            <span>SIP lead / lag</span>
+            <span className="is-seg is-step" role="group" aria-label="SIP lead or lag, in months">
+              <button
+                type="button"
+                aria-label="Shift SIP one month earlier"
+                disabled={sipShift <= -MAX_SIP_SHIFT_MONTHS}
+                onClick={() => setSipShift((s) => Math.max(-MAX_SIP_SHIFT_MONTHS, s - 1))}
+              >
+                −
+              </button>
+              <output aria-live="polite" title={sipShiftText(sipShift)}>
+                {sipShift === 0 ? "0" : `${sipShift > 0 ? "+" : "−"}${Math.abs(sipShift)}`} mo
+              </output>
+              <button
+                type="button"
+                aria-label="Shift SIP one month later"
+                disabled={sipShift >= MAX_SIP_SHIFT_MONTHS}
+                onClick={() => setSipShift((s) => Math.min(MAX_SIP_SHIFT_MONTHS, s + 1))}
+              >
+                +
+              </button>
+              <button type="button" disabled={sipShift === 0} onClick={() => setSipShift(0)}>
+                Reset
+              </button>
+            </span>
+            <span>{sipShiftText(sipShift)}</span>
+          </>
+        )}
       </div>
-      {mode === "yoy" && stats && current !== null && z !== null && (
-        <p className="is-read">
-          Mean YoY {pctText(stats.mean)} · Current {pctText(current)} ·{" "}
-          <span className={z >= 0 ? "is-z-pos" : "is-z-neg"}>
-            Z-score {z >= 0 ? "+" : ""}
-            {z.toFixed(2)}σ
-          </span>{" "}
-          · {stats.n} months
-          {sipShift !== 0 && (
-            <>
-              {" "}
-              · line drawn {Math.abs(sipShift)} month{Math.abs(sipShift) === 1 ? "" : "s"} {sipShift > 0 ? "later" : "earlier"} ({sipShiftText(sipShift)})
-            </>
+      {aumOn && amc && aumYoy && aumAbs ? (
+        <AumMainChart amc={amc} yoyRows={aumYoy} absRows={aumAbs} mode={mode} avgDays={avgDays} firstPossible={aumFirstPossible} />
+      ) : (
+        <>
+          {mode === "yoy" && stats && current !== null && z !== null && (
+            <p className="is-read">
+              Mean YoY {pctText(stats.mean)} · Current {pctText(current)} ·{" "}
+              <span className={z >= 0 ? "is-z-pos" : "is-z-neg"}>
+                Z-score {z >= 0 ? "+" : ""}
+                {z.toFixed(2)}σ
+              </span>{" "}
+              · {stats.n} months
+              {sipShift !== 0 && (
+                <>
+                  {" "}
+                  · line drawn {Math.abs(sipShift)} month
+                  {Math.abs(sipShift) === 1 ? "" : "s"} {sipShift > 0 ? "later" : "earlier"} ({sipShiftText(sipShift)})
+                </>
+              )}
+            </p>
           )}
-        </p>
+          <div className="is-chart">
+            <ResponsiveContainer width="100%" height="100%">
+              {mode === "abs" ? (
+                <LineChart data={plotted} margin={{ top: 12, right: 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
+                  <CartesianGrid stroke="#eef0f3" vertical={false} />
+                  <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
+                  <YAxis
+                    domain={shownAbsScale.domain}
+                    ticks={shownAbsScale.ticks}
+                    tickFormatter={(v: number) => formatLedgerInr(v)}
+                    tick={{ fontSize: 11, fill: "#686b72" }}
+                    width={64}
+                  />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelFormatter={(k) => sipMonthAt(String(k))}
+                    formatter={(v) => [typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—", "SIP"]}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="value"
+                    stroke="#2563eb"
+                    strokeWidth={2}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              ) : (
+                <LineChart data={plotted} margin={{ top: 12, right: 48, left: 8, bottom: 4 }} syncId={SYNC_ID}>
+                  <CartesianGrid stroke="#eef0f3" vertical={false} />
+                  <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
+                  <YAxis
+                    domain={shownYoyScale.domain}
+                    ticks={shownYoyScale.ticks}
+                    tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
+                    tick={{ fontSize: 11, fill: "#686b72" }}
+                    width={48}
+                  />
+                  <Tooltip
+                    content={(p) => (
+                      <LevelsTooltip
+                        active={p.active}
+                        payload={p.payload}
+                        label={p.label}
+                        title="Industry SIP YoY"
+                        valueName="YoY"
+                        when={sipMonthAt}
+                        fmt={pctText}
+                        stats={stats}
+                      />
+                    )}
+                  />
+                  {stats &&
+                    BANDS.map((b) => (
+                      <ReferenceLine
+                        key={b.key}
+                        y={stats.mean + b.k * stats.sd}
+                        stroke={b.color}
+                        strokeDasharray={b.k === 0 ? undefined : "4 4"}
+                        label={{
+                          value: b.label,
+                          position: "right",
+                          fontSize: 10,
+                          fill: b.color,
+                        }}
+                      />
+                    ))}
+                  <Line
+                    type="monotone"
+                    dataKey="yoyPct"
+                    stroke="#2563eb"
+                    strokeWidth={2}
+                    dot={false}
+                    connectNulls
+                    isAnimationActive={false}
+                  />
+                </LineChart>
+              )}
+            </ResponsiveContainer>
+          </div>
+        </>
       )}
-      <div className="is-chart">
-        <ResponsiveContainer width="100%" height="100%">
-          {mode === "abs" ? (
-            <LineChart data={plotted} margin={{ top: 12, right: 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
-              <CartesianGrid stroke="#eef0f3" vertical={false} />
-              <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
-              <YAxis
-                domain={shownAbsScale.domain}
-                ticks={shownAbsScale.ticks}
-                tickFormatter={(v: number) => formatLedgerInr(v)}
-                tick={{ fontSize: 11, fill: "#686b72" }}
-                width={64}
-              />
-              <Tooltip
-                contentStyle={tooltipStyle}
-                labelFormatter={(k) => sipMonthAt(String(k))}
-                formatter={(v) => [typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—", "SIP"]}
-              />
-              <Line type="monotone" dataKey="value" stroke="#2563eb" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
-            </LineChart>
-          ) : (
-            <LineChart data={plotted} margin={{ top: 12, right: 48, left: 8, bottom: 4 }} syncId={SYNC_ID}>
-              <CartesianGrid stroke="#eef0f3" vertical={false} />
-              <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
-              <YAxis
-                domain={shownYoyScale.domain}
-                ticks={shownYoyScale.ticks}
-                tickFormatter={(v: number) => `${Math.round(v * 100)}%`}
-                tick={{ fontSize: 11, fill: "#686b72" }}
-                width={48}
-              />
-              <Tooltip
-                content={(p) => (
-                  <LevelsTooltip
-                    active={p.active}
-                    payload={p.payload}
-                    label={p.label}
-                    title="Industry SIP YoY"
-                    valueName="YoY"
-                    when={sipMonthAt}
-                    fmt={pctText}
-                    stats={stats}
-                  />
-                )}
-              />
-              {stats &&
-                BANDS.map((b) => (
-                  <ReferenceLine
-                    key={b.key}
-                    y={stats.mean + b.k * stats.sd}
-                    stroke={b.color}
-                    strokeDasharray={b.k === 0 ? undefined : "4 4"}
-                    label={{ value: b.label, position: "right", fontSize: 10, fill: b.color }}
-                  />
-                ))}
-              <Line type="monotone" dataKey="yoyPct" stroke="#2563eb" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
-            </LineChart>
-          )}
-        </ResponsiveContainer>
-      </div>
-      {amc && aumYoy && <AumYoyChart amc={amc} rows={aumYoy} avgDays={avgDays} firstPossible={aumFirstPossible} />}
       {amc &&
         SIP_OVERLAY_KEYS.filter((k) => shown[k]).map((k) => (
           <OverlayChart
@@ -861,15 +996,15 @@ export function IndustrySipView({
       <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} amc={amc} />
       <LedgerPanel points={points} />
       <p className="aa-note">
-        Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry
-        Flows). Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown.
-        Compare stacks the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range:
-        the Ratio and Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and
-        the PE chart&apos;s TTM PE. Corr and R² use month averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months
-        later (+, SIP leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it. AUM YoY
-        draws the AMC&apos;s daily equity AUM averaged over the last N days (the Avg days box) against the same N days a year earlier;
-        while it&apos;s on, the AMC lines are put on the same N-day average, day by day, and Corr and R² compare them with AUM YoY over
-        those days. It starts a year and N days after the daily AUM history does.
+        Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry Flows).
+        Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown. Compare stacks
+        the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio and
+        Regression ratio as the Ratio and Regression tabs draw them (their toolbar&apos;s Moving avg and AUM-only avg), and the PE
+        chart&apos;s TTM PE. Corr and R² use month averages against SIP YoY. SIP lead / lag moves the SIP line up to 6 months later (+, SIP
+        leads) or earlier (−), and Corr and R² pair each month&apos;s AMC value with the SIP drawn above it. AUM YoY draws the AMC&apos;s
+        daily equity AUM averaged over the last N days (the Avg days box) against the same N days a year earlier; while it&apos;s on, the
+        AMC lines are put on the same N-day average, day by day, and Corr and R² compare them with AUM YoY over those days. It starts a year
+        and N days after the daily AUM history does.
       </p>
     </div>
   );
