@@ -6,7 +6,12 @@ import { toast } from "sonner";
 import { useIndustryMonthlyFlows } from "@/hooks/use-industry-monthly-flows";
 import { fiscalQuarterOf, quarterLabel, quarterSip, shiftQuarter, sipByMonth, type FiscalQuarter } from "@/lib/aum/industry-sip";
 import { formatLedgerInr } from "@/lib/aum/period-ledger";
-import { lastFilledIndex, matrixQuarters, yoyOfLatest, type SipQuarterValue } from "@/lib/aum/sip-quarterly-matrix";
+import { lastFilledIndex, matrixQuarters, quarterKey, yoyOfLatest, type SipQuarterValue } from "@/lib/aum/sip-quarterly-matrix";
+import { useOwnerSession } from "@/hooks/use-owner-session";
+import { saveSharedOrPrivate } from "@/hooks/use-amc-analytics-inputs";
+import { overlaySipPct, withSipPct } from "@/lib/private-edits/overlay";
+import { updatePrivateEdits, usePrivateEdits } from "@/lib/private-edits/store";
+import { OWNER_ONLY_TITLE, usePrivateMark } from "./private-edits-ui";
 import { Pct, SavedNumberInput } from "./sections";
 
 // SIP & Score's cross-AMC table: every listed AMC's SIP / Eq AUM % and SIP
@@ -90,8 +95,9 @@ function Matrix({
   rows: { amcId: number; slug: string; name: string; values: (number | null)[] }[];
   slug: string;
   industry?: (number | null)[];
-  /** Makes the cells inputs, with + Add / × on the newest column. */
+  /** Makes the cells inputs, with + Add / × on the newest column (owner only). */
   edit?: {
+    owner: boolean;
     onSave: (amcId: number, quarter: FiscalQuarter, value: number | null) => Promise<void>;
     onAdd: () => void;
     onDelete: () => void;
@@ -100,12 +106,19 @@ function Matrix({
   };
 }) {
   const last = quarters.length - 1;
+  const markOf = usePrivateMark();
   return (
     <section className="pl-panel" aria-label={title}>
       <div className="pl-band">
         {title} <span className="pl-band-unit">{unit}</span>
         {edit && (
-          <button type="button" className="sm-add" onClick={edit.onAdd} disabled={edit.busy} title={`Add a ${edit.nextLabel} column for every AMC`}>
+          <button
+            type="button"
+            className="sm-add"
+            onClick={edit.onAdd}
+            disabled={edit.busy || !edit.owner}
+            title={edit.owner ? `Add a ${edit.nextLabel} column for every AMC` : OWNER_ONLY_TITLE}
+          >
             + Add {edit.nextLabel}
           </button>
         )}
@@ -118,7 +131,7 @@ function Matrix({
               {quarters.map((q, i) => (
                 <th key={q.key} scope="col">
                   {q.label}
-                  {edit && i === last && i > 0 && (
+                  {edit && edit.owner && i === last && i > 0 && (
                     <button
                       type="button"
                       className="sm-del"
@@ -151,6 +164,7 @@ function Matrix({
                           ariaLabel={`${r.name} ${quarters[i].label} SIP / Eq AUM %`}
                           decimals={2}
                           scale={100}
+                          mine={markOf({ kind: "sipPct", amcId: r.amcId, quarterKey: quarters[i].key })}
                         />
                       </span>
                     </td>
@@ -182,7 +196,11 @@ function Matrix({
 }
 
 export function SipMatrix({ slug }: { slug: string }) {
-  const { data } = useSWR<MatrixPayload>(SIP_MATRIX_KEY, fetchJson, { revalidateOnFocus: false });
+  const { data: raw } = useSWR<MatrixPayload>(SIP_MATRIX_KEY, fetchJson, { revalidateOnFocus: false });
+  // A visitor's own % cells (this browser only) over the owner's.
+  const { owner } = useOwnerSession();
+  const edits = usePrivateEdits();
+  const data = useMemo(() => (raw && !owner ? { ...raw, amcs: overlaySipPct(raw.amcs, edits) } : raw), [raw, owner, edits]);
   const [busy, setBusy] = useState(false);
   const { data: flows } = useIndustryMonthlyFlows();
 
@@ -248,10 +266,21 @@ export function SipMatrix({ slug }: { slug: string }) {
   const next = shiftQuarter(view.pctLast, 1);
   const newest = view.pctLast;
   const edit = {
+    owner,
     busy,
     nextLabel: quarterLabel(next),
-    onSave: (amcId: number, quarter: FiscalQuarter, value: number | null) =>
-      postMatrix({ action: "set", amcId, fy: quarter.fy, q: quarter.q, value }),
+    onSave: async (amcId: number, quarter: FiscalQuarter, value: number | null) => {
+      const shared = await saveSharedOrPrivate(
+        () =>
+          fetch(SIP_MATRIX_KEY, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action: "set", amcId, fy: quarter.fy, q: quarter.q, value }),
+          }),
+        () => updatePrivateEdits((e) => withSipPct(e, amcId, quarterKey(quarter), value))
+      );
+      if (shared) await mutate(SIP_MATRIX_KEY);
+    },
     onAdd: () => run({ action: "add-quarter", fy: next.fy, q: next.q }),
     onDelete: () => {
       const label = quarterLabel(newest);
@@ -281,7 +310,7 @@ export function SipMatrix({ slug }: { slug: string }) {
         industry={view.industry}
       />
       <p className="aa-note">
-        SIP / Eq AUM % is typed straight into its table: blue cells save straight away (type a %, clear to blank) and are shared by everyone.
+        SIP / Eq AUM % is typed straight into its table: blue cells save straight away (type a %, clear to blank): for everyone when the owner is signed in, otherwise only in your browser.
         + Add puts the next quarter at the end, even before any AMC reports it; × on the newest column removes it and clears that quarter&apos;s
         % for every AMC. SIP ₹ Cr is typed on the SIP card above (the latest 5 quarters); older quarters were filled in once from your
         sheet. SIP share needs the

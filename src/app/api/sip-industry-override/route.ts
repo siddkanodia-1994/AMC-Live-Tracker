@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withErrorHandling } from "@/lib/api/with-error-handling";
+import { withOwnerAuth } from "@/lib/api/with-owner-auth";
 import { getSipIndustryAnchorOverride, setSipIndustryAnchorOverride, getLastRealMonthInQuarter } from "@/lib/aum/sip-industry-settings";
 import { getAllMonthlyFlows } from "@/lib/aum/industry-flows";
 
@@ -8,8 +9,8 @@ import { getAllMonthlyFlows } from "@/lib/aum/industry-flows";
 // and Quarterly -- one setting drives both, since a month always implies
 // exactly one fiscal quarter). Industry-wide data is identical for every
 // AMC, so this intentionally isn't scoped by amcId the way the rest of
-// this tab's fields are. No auth gate, matching this tab's other fields
-// (explicit prior choice -- see /api/fortnightly-update's own route).
+// this tab's fields are. Saving is owner-only, like AMC Analytics'
+// other shared values (2026-12-08; open to any visitor before).
 
 const MONTH_PATTERN = /^\d{4}-\d{2}$/;
 
@@ -25,7 +26,7 @@ export const GET = withErrorHandling(async () => {
 // month inside that quarter server-side (see getLastRealMonthInQuarter);
 // a quarter with no real data at all yet (e.g. one that hasn't started
 // reporting) returns a 400 instead of silently guessing a month.
-export const POST = withErrorHandling(async (request: Request) => {
+export const POST = withOwnerAuth(withErrorHandling(async (request: Request) => {
   const body = await request.json().catch(() => ({}));
 
   if (typeof body?.quarterFy === "number" && typeof body?.quarter === "number") {
@@ -45,4 +46,4 @@ export const POST = withErrorHandling(async (request: Request) => {
   }
   await setSipIndustryAnchorOverride(month);
   return NextResponse.json({ ok: true, month });
-});
+}));

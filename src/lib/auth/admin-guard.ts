@@ -1,3 +1,5 @@
+import { isAdminSecret, OWNER_COOKIE, readCookie, verifyOwnerToken } from "./owner-session";
+
 export class UnauthorizedError extends Error {
   constructor(message = "Unauthorized") {
     super(message);
@@ -5,14 +7,12 @@ export class UnauthorizedError extends Error {
   }
 }
 
+/** The admin secret in x-admin-secret, or the owner's signed-in session cookie (same secret behind both). */
 export function requireAdminSecret(request: Request): void {
-  const provided = request.headers.get("x-admin-secret");
-  const expected = process.env.ADMIN_SECRET;
-
-  if (!expected) {
+  if (!process.env.ADMIN_SECRET) {
     throw new Error("ADMIN_SECRET is not configured on the server");
   }
-  if (!provided || provided !== expected) {
-    throw new UnauthorizedError();
-  }
+  if (isAdminSecret(request.headers.get("x-admin-secret"))) return;
+  if (verifyOwnerToken(readCookie(request, OWNER_COOKIE))) return;
+  throw new UnauthorizedError();
 }

@@ -845,3 +845,23 @@
 .aa .sm-t thead th .sm-del { margin-left: 4px; padding: 0 4px; border: 1px solid #888; border-radius: 3px; background: #333; color: #fff; font-size: 10px; line-height: 12px; cursor: pointer; }
 .aa .pl-band .sm-add { margin-left: auto; padding: 3px 10px; border: 0; border-radius: 4px; background: #fff; color: var(--pl-color-primary); font-size: 11px; font-weight: 700; cursor: pointer; }
 .aa .sm-t thead th .sm-del:disabled, .aa .pl-band .sm-add:disabled { opacity: 0.5; cursor: default; }
+
+/* Owner / private edits (who owns the values on screen). */
+.aa .aa-owner-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 20px; font: 400 13px/1.4 var(--pl-font-sans); color: var(--pl-color-text-muted); background: var(--pl-color-bg-card); border-bottom: 1px solid var(--pl-color-border); }
+.aa .aa-owner-bar.has-edits { color: var(--pl-color-text); background: rgba(109, 40, 217, 0.06); }
+.aa .aa-owner-bar.is-owner { color: var(--pl-color-text); }
+.aa .aa-owner-bar .aa-btn { padding: 5px 10px; }
+.aa .aa-owner-badge { font: 700 11px/1 var(--pl-font-sans); letter-spacing: 0.06em; padding: 4px 6px; color: var(--pl-on-dark); background: var(--pl-color-ink); }
+.aa .aa-owner-badge.is-mine { background: var(--pl-flag-modelled); }
+.aa .aa-owner-link { margin-left: auto; padding: 0; border: 0; background: none; font: inherit; color: var(--pl-color-text); text-decoration: underline; cursor: pointer; }
+.aa .aa-owner-form { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.aa .aa-owner-form .vm-in { width: 180px; text-align: left; }
+.aa .aa-owner-form .aa-owner-link { margin-left: 0; }
+@media (max-width: 767px) { .aa .aa-owner-bar { padding-left: 12px; padding-right: 12px; } }
+/* A cell holding the visitor's own value: purple dashed, with a reset arrow. */
+.aa .vm-mine { position: relative; display: block; }
+.aa .vm-mine .vm-in,
+.aa td .vm-mine .vm-in { border: 1px dashed var(--pl-flag-modelled) !important; background: rgba(109, 40, 217, 0.07) !important; color: var(--pl-flag-modelled); }
+.aa .vm-reset { position: absolute; top: -7px; right: -7px; width: 15px; height: 15px; padding: 0; border: 0; border-radius: 50%; font: 700 10px/15px var(--pl-font-sans); text-align: center; color: var(--pl-on-dark); background: var(--pl-flag-modelled); cursor: pointer; z-index: 1; }
+.aa .vm-reset:focus-visible { outline: 2px solid var(--pl-color-primary); }
+.aa .vs-ty .vs-ty-mine { margin-left: 6px; padding: 1px 6px; border: 1px dashed var(--pl-flag-modelled); background: rgba(109, 40, 217, 0.12); color: #fff; font: 600 11px/1.4 var(--pl-font-sans); cursor: pointer; }

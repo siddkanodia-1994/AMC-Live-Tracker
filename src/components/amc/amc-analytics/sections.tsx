@@ -37,6 +37,8 @@ import { computeRatioLadder, RATIO_LADDER_SDS, type RatioLadder } from "@/lib/va
 import { computeTargetPrices, SCENARIO_KEYS, type TargetPriceTable, type ValuationMethodKey } from "@/lib/valuation/target-price";
 import { METHOD_NAMES, methodDetails, methodTag, weightMixText, weightsRescaled } from "@/lib/valuation/target-price-text";
 import { InfoLines, InfoTip } from "./info-tip";
+import { OWNER_ONLY_TITLE, usePrivateMark, type PrivateMark } from "./private-edits-ui";
+import { useOwnerSession } from "@/hooks/use-owner-session";
 import { buildTargetPriceInputs, resolveValuationSettings, type ValuationSettings } from "@/lib/valuation/target-price-inputs";
 import {
   allRangeLabel,
@@ -205,9 +207,7 @@ export function AumPredictorSection({
             Back to {dayLabel}
           </button>
         )}
-        <button type="button" className="aa-btn" disabled={saving} onClick={save}>
-          {saving ? "Saving…" : "Save as default"}
-        </button>
+        <SaveAsDefaultButton saving={saving} onClick={save} />
       </div>
       <table className="aa-kv">
         <tbody>
@@ -246,11 +246,12 @@ export function AumPredictorSection({
 // amc_valuation_estimate); saveValuationEstimate puts each year where it lives.
 export function PatEstimatesSection({ slug, inputs }: { slug: string; inputs: AmcAnalyticsInputs | undefined }) {
   const { data: targetFyData } = useValuationTargetFy();
+  const markOf = usePrivateMark();
   const sheet = inputs && inputs.slug === slug ? inputs : undefined;
   const targetFy = targetFyData?.fiscalYear ?? DEFAULT_TARGET_FY;
   const years = Array.from({ length: Math.max(targetFy, 2028) - 2026 + 1 }, (_, i) => 2026 + i);
   return (
-    <Panel title="PAT estimates" unit="₹ Cr · saves for everyone · feeds the Valuation Model and the weekly report">
+    <Panel title="PAT estimates" unit="₹ Cr · feeds the Valuation Model and the weekly report">
       <table className="aa-kv aa-pat">
         <thead>
           <tr>
@@ -275,6 +276,7 @@ export function PatEstimatesSection({ slug, inputs }: { slug: string; inputs: Am
                     ariaLabel={`PAT ${fyLabel(fy)}`}
                     decimals={0}
                     grouped
+                    mine={markOf({ kind: "estimate", amcId: sheet.amcId, fy, estimate: "pat" })}
                   />
                 ) : (
                   "—"
@@ -586,9 +588,7 @@ function FitToolbar({
       )}
       <ToggleBox id="aa-fit-levels" label="Levels (no % chg)" title={levelsTitle} checked={controls.levelsCorrelation} onChange={controls.setLevelsCorrelation} />
       <span className="aa-fitbar-sep" aria-hidden />
-      <button type="button" className="aa-btn" disabled={controls.onSaved || controls.saving} onClick={controls.save}>
-        {controls.saving ? "Saving…" : "Save as default"}
-      </button>
+      <SaveAsDefaultButton saving={controls.saving} disabled={controls.onSaved} onClick={controls.save} />
       {controls.onSaved ? (
         <span className="text-xs text-muted-foreground">
           On the saved settings ({controls.savedLabel}){controls.savedAt ? ` · saved ${savedAtText(controls.savedAt)}` : ""}
@@ -1050,6 +1050,25 @@ function SetRow({ label, note, dim = false, children }: { label: string; note: s
 
 // A number box that saves on blur/Enter; blank saves null. `scale` maps the
 // shown value to the stored one (rates: shown in %, stored as a fraction).
+/**
+ * "Save as default" stores a view for everyone, so only the owner can use
+ * it. A visitor's choices still apply on screen until they leave the page.
+ */
+function SaveAsDefaultButton({ saving, disabled, onClick }: { saving: boolean; disabled?: boolean; onClick: () => void }) {
+  const { owner } = useOwnerSession();
+  return (
+    <button
+      type="button"
+      className="aa-btn"
+      disabled={!owner || disabled || saving}
+      onClick={onClick}
+      title={owner ? undefined : `${OWNER_ONLY_TITLE} Your choices still apply on screen.`}
+    >
+      {saving ? "Saving…" : "Save as default"}
+    </button>
+  );
+}
+
 export function SavedNumberInput({
   value,
   onSave,
@@ -1059,6 +1078,7 @@ export function SavedNumberInput({
   placeholder,
   muted,
   grouped,
+  mine,
 }: {
   value: number | null;
   onSave: (v: number | null) => Promise<void>;
@@ -1069,6 +1089,8 @@ export function SavedNumberInput({
   muted?: boolean;
   /** Show Indian digit grouping (14,400) until the cell is clicked. */
   grouped?: boolean;
+  /** The visitor's own private value is in this cell: marked, with a reset to the owner's value. */
+  mine?: PrivateMark;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const shown = value === null ? "" : String(Number((value * scale).toFixed(decimals)));
@@ -1090,11 +1112,12 @@ export function SavedNumberInput({
       toast.error(err instanceof Error ? err.message : "Save failed");
     }
   };
-  return (
+  const input = (
     <input
       className={`vm-in${muted && draft === null ? " is-band" : ""}`}
       inputMode="decimal"
-      aria-label={ariaLabel}
+      aria-label={mine ? `${ariaLabel} (your private value)` : ariaLabel}
+      title={mine ? "Your private value, saved only in this browser. ↺ goes back to the owner's value." : undefined}
       placeholder={placeholder ?? "—"}
       value={draft ?? display}
       onFocus={() => setDraft(shown)}
@@ -1108,6 +1131,15 @@ export function SavedNumberInput({
         }
       }}
     />
+  );
+  if (!mine) return input;
+  return (
+    <span className="vm-mine">
+      {input}
+      <button type="button" className="vm-reset" onClick={mine.onReset} aria-label={`${ariaLabel}: back to the owner's value`} title="Back to the owner's value">
+        ↺
+      </button>
+    </span>
   );
 }
 
@@ -1169,10 +1201,12 @@ function SharedInputRow({
   scale = 1,
   fmt,
   className,
+  mine,
 }: {
   label: string;
   value: number | null;
   editable: boolean;
+  mine?: PrivateMark;
   onSave: (v: number | null) => Promise<void>;
   decimals: number;
   scale?: number;
@@ -1184,7 +1218,7 @@ function SharedInputRow({
       <th scope="row">{label}</th>
       <td>{fmt(value)}</td>
       <td className={editable ? "vs-in" : undefined}>
-        {editable ? <SavedNumberInput value={value} onSave={onSave} ariaLabel={label} decimals={decimals} scale={scale} /> : fmt(value)}
+        {editable ? <SavedNumberInput value={value} onSave={onSave} ariaLabel={label} decimals={decimals} scale={scale} mine={mine} /> : fmt(value)}
       </td>
       <td>{fmt(value)}</td>
     </tr>
@@ -1231,6 +1265,8 @@ function AlignedScenarioGrid({ children }: { children: React.ReactNode }) {
 
 function ScenarioValuationTable({
   kind,
+  amcId,
+  slug,
   manual: m,
   cmpInr,
   editable,
@@ -1243,6 +1279,8 @@ function ScenarioValuationTable({
   saveEstimate,
 }: {
   kind: "pe" | "mcapSales";
+  amcId: number;
+  slug: string;
   /** The inputs with the target year's PAT / revenue in the FY28E slots (manualForTargetYear). */
   manual: AmcAnalyticsManual;
   cmpInr: number | null;
@@ -1262,6 +1300,7 @@ function ScenarioValuationTable({
   saveOverride?: (key: ScenarioKey, value: number | null) => Promise<void>;
 }) {
   const isPe = kind === "pe";
+  const markOf = usePrivateMark();
   const [t0, t1, t2] = [fyLabel(targetFy), fyLabel(targetFy - 1), fyLabel(targetFy - 2)];
   const earnings = isPe ? m.patFy28eCr : m.revenueFy28eCr;
   const used = {
@@ -1301,8 +1340,17 @@ function ScenarioValuationTable({
             onSave={(x) => saveEstimate(isPe ? "pat" : "revenue", x)}
             decimals={0}
             fmt={inr0}
+            mine={markOf({ kind: "estimate", amcId, fy: targetFy, estimate: isPe ? "pat" : "revenue" })}
           />
-          <SharedInputRow label="Shares (Cr)" value={m.noOfSharesCr} editable={editable} onSave={(x) => saveField("noOfSharesCr", x)} decimals={2} fmt={sharesFmt} />
+          <SharedInputRow
+            label="Shares (Cr)"
+            value={m.noOfSharesCr}
+            editable={editable}
+            onSave={(x) => saveField("noOfSharesCr", x)}
+            decimals={2}
+            fmt={sharesFmt}
+            mine={markOf({ kind: "input", amcId, field: "noOfSharesCr" })}
+          />
           <ScenarioRow label={isPe ? `EPS ${t0}E (₹)` : `Revenue / share ${t0}E (₹)`} values={{ bear: perShare, base: perShare, bull: perShare }} fmt={perShareFmt} />
           <tr className="vs-mult">
             <th scope="row">{isPe ? "PE (x)" : "Mcap / Sales (x)"}</th>
@@ -1320,6 +1368,7 @@ function ScenarioValuationTable({
                       decimals={isPe ? 2 : 1}
                       placeholder={bandValue === null ? "—" : bandValue.toFixed(1)}
                       muted={value === null}
+                      mine={markOf(isPe ? { kind: "pe", slug, scenario: key } : { kind: "input", amcId, field: f })}
                     />
                   ) : (
                     (value ?? bandValue)?.toFixed(isPe ? 0 : 1) ?? "—"
@@ -1339,6 +1388,7 @@ function ScenarioValuationTable({
             decimals={2}
             scale={100}
             fmt={pctFmt}
+            mine={markOf({ kind: "input", amcId, field: "discountRateFy27Pct" })}
           />
           <ScenarioRow label={`Target Price ${t1}`} values={v.fy27DiscountedPriceInr} className="vs-strong" />
           <GapRow />
@@ -1350,6 +1400,7 @@ function ScenarioValuationTable({
             decimals={2}
             scale={100}
             fmt={pctFmt}
+            mine={markOf({ kind: "input", amcId, field: "discountRateFy26Pct" })}
           />
           <ScenarioRow label={`Target Price Current (${t2})`} values={v.fy26DiscountedPriceInr} className="vs-strong" />
           <UpsideRow values={v.fy26UpsidePct} />
@@ -1506,19 +1557,19 @@ export function ValuationModelSection({
     await saveValuationEstimate(sheetForSlug.amcId, targetFy, kind, value);
   }
 
-  // Shared by everyone, saved on click like the blue cells.
+  // Saved on click like the blue cells: for everyone by the owner, in this browser for anyone else.
   async function pickTargetFy(fy: number) {
     if (fy === targetFy) return;
-    const previous = targetFyData;
-    await mutateTargetFy({ fiscalYear: fy }, { revalidate: false });
     try {
-      await saveValuationTargetFy(fy);
-      toast.success(`Valuation now built on ${fyLabel(fy)}E for everyone`);
+      const shared = await saveValuationTargetFy(fy);
+      if (shared) await mutateTargetFy({ fiscalYear: fy }, { revalidate: false });
+      toast.success(shared ? `Valuation now built on ${fyLabel(fy)}E for everyone` : `Valuation built on ${fyLabel(fy)}E for you (this browser only)`);
     } catch (err) {
-      await mutateTargetFy(previous, { revalidate: false });
       toast.error(err instanceof Error ? err.message : "Save failed");
     }
   }
+  const markOf = usePrivateMark();
+  const targetFyMark = markOf({ kind: "targetFy" });
 
   async function saveSettings() {
     if (!defaults) return;
@@ -1581,6 +1632,11 @@ export function ValuationModelSection({
                   {fyLabel(fy)}E
                 </button>
               ))}
+              {targetFyMark && (
+                <button type="button" className="vs-ty-mine" onClick={targetFyMark.onReset} title="Your own target year (this browser only). Click to go back to the owner's.">
+                  yours ↺
+                </button>
+              )}
             </span>
           )}{" "}
           <span className="pl-band-unit">
@@ -1601,6 +1657,8 @@ export function ValuationModelSection({
             <AlignedScenarioGrid>
               <ScenarioValuationTable
                 kind="pe"
+                amcId={sheetForSlug?.amcId ?? -1}
+                slug={slug}
                 manual={m}
                 cmpInr={cmpInr}
                 editable={editable}
@@ -1614,6 +1672,8 @@ export function ValuationModelSection({
               />
               <ScenarioValuationTable
                 kind="mcapSales"
+                amcId={sheetForSlug?.amcId ?? -1}
+                slug={slug}
                 manual={m}
                 cmpInr={cmpInr}
                 editable={editable}
@@ -1627,7 +1687,7 @@ export function ValuationModelSection({
           </>
         )}
         <p className="aa-note" style={{ padding: "0 12px 12px" }}>
-          Blue cells save straight away and are shared by everyone; the PE multiples are saved as AMC Analytics&apos; own overrides. Grey multiples come from the PE / Mcap /
+          Blue cells save straight away (for everyone when the owner is signed in, otherwise only in your browser); the PE multiples are saved as AMC Analytics&apos; own overrides. Grey multiples come from the PE / Mcap /
           Sales chart band ({table ? bandWindowText(table) : "the charts' window"}) at the Target Price SD levels (
           {table ? sdLevelsText(table.sdLevels) : "−1 SD / Mean / +1 SD"}); type to override, clear to go back to the band. Target Price Current is
           the PE / Mcap / Sales row of the Target Price table below. Upsides use today&apos;s price (the last close outside market hours).
@@ -1921,9 +1981,7 @@ export function ValuationModelSection({
                 />
               </SetRow>
               <div className="tp-save">
-                <button type="button" className="aa-btn" disabled={saving} onClick={saveSettings}>
-                  {saving ? "Saving…" : "Save as default"}
-                </button>
+                <SaveAsDefaultButton saving={saving} onClick={saveSettings} />
                 <small>Every setting here is shared, for all AMCs and everyone</small>
               </div>
             </div>

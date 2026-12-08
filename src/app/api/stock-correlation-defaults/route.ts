@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withOwnerAuth } from "@/lib/api/with-owner-auth";
 import { getStockCorrelationDefaults, LISTED_AMC_SLUGS, sanitizeAumInputs, setStockCorrelationDefaults } from "@/lib/amc-stock/correlation-defaults";
 import {
   DEFAULT_WHAT_IF_AUM_DAYS,
@@ -25,15 +26,16 @@ import {
   VALUATION_AUM_DAYS_OPTIONS,
 } from "@/lib/valuation/valuation-settings";
 
-// Deliberately NOT wrapped in withAdminAuth -- unlike every other global
-// app-wide setting in this codebase, saving the Stock Correlation tab's
-// default view is open to any visitor, per explicit product decision.
+// Reads are open. Saving is owner-only (session cookie or admin secret):
+// these defaults drive AMC Analytics' Ratio / Regression / Target Price for
+// everyone and the weekly report, so a visitor's Save as default no longer
+// overwrites the owner's (2026-12-08; was open to any visitor before).
 export async function GET() {
   const defaults = await getStockCorrelationDefaults();
   return NextResponse.json(defaults);
 }
 
-export async function POST(request: Request) {
+export const POST = withOwnerAuth(async (request: Request) => {
   const body = await request.json().catch(() => null);
 
   const range = body?.range;
@@ -213,4 +215,4 @@ export async function POST(request: Request) {
   };
   await setStockCorrelationDefaults(defaults);
   return NextResponse.json(defaults);
-}
+});
