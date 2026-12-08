@@ -20,7 +20,7 @@ import { getDhanTokenStatus } from "../dhan/token";
 import { isUsListedEquityIsin } from "../excel/instrument-classification";
 import { calendarDaysBetween, classifyForeignPriceAge } from "../aum/foreign-price-age";
 import { addDaysToDateString } from "../utils/date";
-import { hasNseHolidayCalendar, isTradingDay, lastTradingDayIstString } from "../utils/market-hours";
+import { hasNseHolidayCalendar, isNseHolidayCalendarProvisional, isTradingDay, lastTradingDayIstString } from "../utils/market-hours";
 import { flushOpsRun, startOpsRun, type OpsRow } from "./run-log";
 
 // Deterministic health checks for the data pipelines -- no LLM involved.
@@ -341,8 +341,16 @@ export async function runProbe(now: Date = new Date()): Promise<OpsRow[]> {
 
   await check("holiday-calendar", async () => {
     const [y, m, d] = today.split("-").map(Number);
-    if (m < 12) return { status: hasNseHolidayCalendar(y) ? "ok" : "fail", summary: `${y} holidays ${hasNseHolidayCalendar(y) ? "loaded" : "MISSING"}` };
+    const provisional = (year: number) => ({
+      status: "warn" as const,
+      summary: `${year} holidays loaded but PROVISIONAL -- check against NSE's circular, then drop ${year} from PROVISIONAL_HOLIDAY_YEARS in market-hours.ts`,
+    });
+    if (m < 12) {
+      if (!hasNseHolidayCalendar(y)) return { status: "fail", summary: `${y} holidays MISSING` };
+      return isNseHolidayCalendarProvisional(y) ? provisional(y) : { status: "ok", summary: `${y} holidays loaded` };
+    }
     const next = hasNseHolidayCalendar(y + 1);
+    if (next && isNseHolidayCalendarProvisional(y + 1)) return provisional(y + 1);
     return {
       status: next ? "ok" : d >= 20 ? "fail" : "warn",
       summary: next ? `${y + 1} holidays loaded` : `${y + 1} NSE holidays not loaded yet -- add to market-hours.ts once NSE publishes`,
