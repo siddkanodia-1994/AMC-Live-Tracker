@@ -92,7 +92,7 @@ describe("methodDetails: the ⓘ lines (the old one-line notes, split)", () => {
       ["Line", "Share price vs 10D-avg AUM, fitted on From 1 Dec 2023"],
       ["Regression target", "The line at today's live AUM (₹4,76,593 Cr): ₹2,869"],
       ["SD %", "7.49%, 1 SD of Share price ÷ Best fit"],
-      ["Bear / Base / Bull", "Target × (1 + SD level × SD %), at −1.5 SD / −0.5 SD / +0.5 SD"],
+      ["Bear / Base / Bull", "Base = Target × (1 + Base level × SD %), at −0.5 SD; Bear / Bull = Base × (1 ∓ 1 × SD %)"],
     ]);
     const typed = { ...TABLE, ...BEST_FIT_MODEL, bestFitSd: { target: 2869, sd: 0.05, autoSd: 0.0749, typed: true } } as TargetPriceTable;
     expect(methodDetails("bestFit", typed, SETTINGS, 2029, BAND)[3]).toEqual(["SD %", "5.00%, typed (auto 7.49%)"]);

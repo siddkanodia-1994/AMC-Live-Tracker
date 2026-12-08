@@ -111,8 +111,9 @@ export function sdLevelsText(levels: ValuationSdLevels): string {
 
 /**
  * Where Best fit's Bear / Base / Bull come from, both at the SD setting
- * (2026-12-03). "bestFitModel": the line read at Today's AUM (the regression
- * target) × (1 + SD level × SD %), SD % being the 1 SD of Share price ÷ Best
+ * (2026-12-03). "bestFitModel": Base is the line read at Today's AUM (the
+ * regression target) × (1 + Base level × SD %), and Bear / Bull are Base ×
+ * (1 ∓ spread × SD %) (2026-12-08), SD % being the 1 SD of Share price ÷ Best
  * fit over the fit window (or a typed % per AMC). "modelSd": Share price ÷
  * Model bands × today's model value (the Regression sub tab's Model Ratio
  * Analysis maths, centred on the ratio's own mean). Both fit on the Target

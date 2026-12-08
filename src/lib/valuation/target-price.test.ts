@@ -126,17 +126,19 @@ describe("computeTargetPrices", () => {
     expect(at45.methods.bestFit.base).toBeCloseTo(line.fairValueAtLatest, 6);
   });
 
-  it("Best fit model follows the SD levels: HDFC's −1.5 / −0.5 / +0.5 SD price each level from the target", () => {
+  it("Best fit model follows the SD levels: HDFC's Base at −0.5 SD from the target, Bear / Bull ±1 SD % of Base", () => {
     const inp = inputs({ sdLevels: { base: -0.5, spread: 1 } });
     const t = computeTargetPrices(inp);
     const line = computeRegressionResult(inp.aumHistory, inp.stockPriceSeries, { maWindow: 45, extraLagDays: 0, range: "3y" })!;
     const sd = computeModelRatioLadder(line)!.stdDev;
     const target = t.bestFitSd!.target!;
-    expect(t.methods.bestFit.bear).toBeCloseTo(target * (1 - 1.5 * sd), 6);
-    expect(t.methods.bestFit.base).toBeCloseTo(target * (1 - 0.5 * sd), 6);
-    expect(t.methods.bestFit.bull).toBeCloseTo(target * (1 + 0.5 * sd), 6);
-    // Equal ₹ gaps, like the other methods.
-    expect(t.methods.bestFit.base! - t.methods.bestFit.bear!).toBeCloseTo(t.methods.bestFit.bull! - t.methods.bestFit.base!, 6);
+    const base = target * (1 - 0.5 * sd);
+    expect(t.methods.bestFit.base).toBeCloseTo(base, 6);
+    expect(t.methods.bestFit.bear).toBeCloseTo(base * (1 - sd), 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo(base * (1 + sd), 6);
+    // Bear / Bull sit exactly SD % either side of Base.
+    expect(t.methods.bestFit.bull! / t.methods.bestFit.base! - 1).toBeCloseTo(sd, 9);
+    expect(1 - t.methods.bestFit.bear! / t.methods.bestFit.base!).toBeCloseTo(sd, 9);
     expect(t.bestFitModel).toBeNull();
   });
 
@@ -164,10 +166,11 @@ describe("computeTargetPrices", () => {
   });
 
   it("Best fit model: a level that would take the price to 0 or below is blank and drops out of the Average", () => {
-    // 40% per SD at Bear −3.5 SD: 1 − 1.4 < 0.
-    const t = computeTargetPrices(inputs({ bestFitSdPct: 40, sdLevels: { base: -1.5, spread: 2 } }));
+    // 40% per SD, Base −1.5 SD (1 − 0.6 = 0.4), Bear 3 SD below Base: 1 − 1.2 < 0.
+    const t = computeTargetPrices(inputs({ bestFitSdPct: 40, sdLevels: { base: -1.5, spread: 3 } }));
     expect(t.methods.bestFit.bear).toBeNull();
     expect(t.methods.bestFit.base).toBeCloseTo(t.bestFitSd!.target! * 0.4, 6);
+    expect(t.methods.bestFit.bull).toBeCloseTo(t.bestFitSd!.target! * 0.4 * 2.2, 6);
     expect(t.averageCount.bear).toBe(t.averageCount.base - 1);
     // A target at or below 0 (a line read far below its range) blanks every level, never a negative price.
     // Steeper prices (p' = 2p − 1500, still ~₹2,300 at today's AUM) give a line that crosses 0 well above AUM 1.

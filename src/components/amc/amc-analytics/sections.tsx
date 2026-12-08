@@ -1943,7 +1943,7 @@ export function ValuationModelSection({
               <p className="tp-grp">Best fit</p>
               <SetRow
                 label="Bear / Base / Bull from"
-                note={`Both use the line fitted on the Period and History AUM avg above, at ${sdLevelsText(table.sdLevels)}. Best fit model: the line read at Today's AUM (the regression target) × (1 + SD level × the SD % below). Model SD: Share price ÷ Model at those levels × today's model value, centred on the ratio's own mean.`}
+                note={`Both use the line fitted on the Period and History AUM avg above, at ${sdLevelsText(table.sdLevels)}. Best fit model: Base is the line read at Today's AUM (the regression target) × (1 + Base level × the SD % below), and Bear / Bull are Base × (1 ∓ spread × that SD %). Model SD: Share price ÷ Model at those levels × today's model value, centred on the ratio's own mean.`}
               >
                 <div className="vm-seg" role="group" aria-label="Best fit Bear / Base / Bull from">
                   {(

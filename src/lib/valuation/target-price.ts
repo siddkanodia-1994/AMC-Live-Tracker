@@ -10,8 +10,8 @@
 //  - Best fit line (as of today), one of two ways (bestFitBasis):
 //    "bestFitModel" (the default since 2026-12-03): a price-on-AUM regression
 //    line over its own period and moving average, read at Today's AUM
-//    (whatIfStartingAum) -- the regression target -- × (1 + SD level × SD %),
-//    SD % being the 1 SD of Share price ÷ that line (computeModelRatioLadder)
+//    (whatIfStartingAum) -- the regression target -- × (1 + Base level × SD %)
+//    for Base, and Bear / Bull = Base × (1 ∓ spread × SD %), SD % being the 1 SD of Share price ÷ that line (computeModelRatioLadder)
 //    or a typed % per AMC. "modelSd": Share price ÷ Model bands (computeModelRatioLadder,
 //    the Regression sub tab's Model Ratio Analysis maths) on the line fitted
 //    over `modelSd`'s period and moving average -- AMC Analytics passes the
@@ -212,8 +212,9 @@ export function computeTargetPrices(input: TargetPriceInputs): TargetPriceTable 
         }
       : EMPTY;
 
-  // Best fit, both bases at the SD setting. "bestFitModel": the line read at
-  // Today's AUM (the regression target) × (1 + k × SD %), SD % the 1 SD of
+  // Best fit, both bases at the SD setting. "bestFitModel": Base is the line
+  // read at Today's AUM (the regression target) × (1 + Base level × SD %),
+  // Bear / Bull are Base × (1 ∓ spread × SD %), SD % the 1 SD of
   // Share price ÷ Best fit over the fit window, or this AMC's typed %; a
   // level that would take the price to 0 or below -- a large SD % at a wide
   // level, or a target at or below 0 (a down-sloping line read at a high
@@ -234,17 +235,21 @@ export function computeTargetPrices(input: TargetPriceInputs): TargetPriceTable 
   const typedSd = isBestFitSdPct(input.bestFitSdPct) ? input.bestFitSdPct / 100 : null;
   const target = line && bestFitAumCr !== null ? line.slope * bestFitAumCr + line.intercept : null;
   const sd = typedSd ?? autoSd;
-  const atLevel = (kk: number): number | null => {
-    if (target === null || sd === null) return null;
+  // Base = target × (1 + Base level × SD %); Bear / Bull = Base × (1 ∓ spread
+  // × SD %) -- the spread is a % of Base, not of the target (2026-12-08), so
+  // with Base at −0.5 SD and ±1 SD, Bear / Bull sit exactly ∓SD % from Base.
+  const scaled = (from: number | null, kk: number): number | null => {
+    if (from === null || sd === null) return null;
     const factor = 1 + kk * sd;
-    const price = target * factor;
+    const price = from * factor;
     return factor > 0 && price > 0 ? price : null;
   };
+  const bestFitBase = scaled(target, k.base);
   const bestFit: Scenario = modelSd
     ? ladder
       ? { bear: modelRatioPrice(ladder, k.bear), base: modelRatioPrice(ladder, k.base), bull: modelRatioPrice(ladder, k.bull) }
       : EMPTY
-    : { bear: atLevel(k.bear), base: atLevel(k.base), bull: atLevel(k.bull) };
+    : { bear: scaled(bestFitBase, -sdLevels.spread), base: bestFitBase, bull: scaled(bestFitBase, sdLevels.spread) };
 
   // The PE and Mcap / Sales bands: the charts' window, capped at the Ratio / Regression history's start.
   const bandRange = input.bandRange ?? MCAP_SALES_BAND_RANGE;

@@ -8,7 +8,7 @@ import { formatLedgerInr } from "../aum/period-ledger";
 import { SCENARIO_KEYS, type Scenario, type ScenarioKey, type TargetPriceTable, type ValuationMethodKey } from "./target-price";
 import type { ValuationSettings } from "./target-price-inputs";
 import { fyLabel } from "./target-year";
-import { CUSTOM_AUM_DAYS, sdLevelsText, type ValuationSdLevels } from "./valuation-settings";
+import { CUSTOM_AUM_DAYS, sdLevelText, sdLevelsText, type ValuationSdLevels } from "./valuation-settings";
 
 /** One ⓘ line: a label and its text. */
 export type MethodDetail = [label: string, text: string];
@@ -116,7 +116,7 @@ export function methodDetails(key: ValuationMethodKey, t: TargetPriceTable, s: V
                 ? `${sdPct}, typed (auto ${bfs.autoSd != null ? `${(bfs.autoSd * 100).toFixed(2)}%` : "n/a"})`
                 : `${sdPct}, 1 SD of Share price ÷ Best fit`,
           ],
-          ["Bear / Base / Bull", `Target × (1 + SD level × SD %), at ${sdLevelsText(t.sdLevels)}`]
+          ["Bear / Base / Bull", `Base = Target × (1 + Base level × SD %), at ${sdLevelText(t.sdLevels.base)}; Bear / Bull = Base × (1 ∓ ${t.sdLevels.spread} × SD %)`]
         );
       }
       break;
