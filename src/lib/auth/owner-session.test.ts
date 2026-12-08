@@ -36,7 +36,8 @@ describe("owner session", () => {
     const token = createOwnerToken(now)!;
     const [exp, sig] = token.split(".");
     expect(verifyOwnerToken(`${Number(exp) + 1}.${sig}`, now)).toBe(false);
-    expect(verifyOwnerToken(`${exp}.${sig.slice(0, -1)}A`, now)).toBe(false);
+    const flipped = sig.slice(0, -1) + (sig.endsWith("A") ? "B" : "A");
+    expect(verifyOwnerToken(`${exp}.${flipped}`, now)).toBe(false);
     expect(verifyOwnerToken("garbage", now)).toBe(false);
     process.env.ADMIN_SECRET = "rotated";
     expect(verifyOwnerToken(token, now)).toBe(false);
