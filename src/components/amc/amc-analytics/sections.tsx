@@ -1584,7 +1584,7 @@ export function ValuationModelSection({
             </span>
           )}{" "}
           <span className="pl-band-unit">
-            Bear / Base / Bull · income ₹ Cr · targets ₹ per share · shared with the Fortnightly AMC Update tab
+            Bear / Base / Bull · income ₹ Cr · targets ₹ per share
           </span>
         </div>
         {!m || targetFy === null ? (
@@ -1627,8 +1627,7 @@ export function ValuationModelSection({
           </>
         )}
         <p className="aa-note" style={{ padding: "0 12px 12px" }}>
-          Blue cells save straight away, to the same stored figures the Fortnightly AMC Update tab shows, except the PE multiples: those are AMC
-          Analytics&apos; own overrides (shared by everyone; the Fortnightly tab keeps its own PEs). Grey multiples come from the PE / Mcap /
+          Blue cells save straight away and are shared by everyone; the PE multiples are saved as AMC Analytics&apos; own overrides. Grey multiples come from the PE / Mcap /
           Sales chart band ({table ? bandWindowText(table) : "the charts' window"}) at the Target Price SD levels (
           {table ? sdLevelsText(table.sdLevels) : "−1 SD / Mean / +1 SD"}); type to override, clear to go back to the band. Target Price Current is
           the PE / Mcap / Sales row of the Target Price table below. Upsides use today&apos;s price (the last close outside market hours).
