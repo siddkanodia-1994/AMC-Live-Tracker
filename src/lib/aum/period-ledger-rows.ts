@@ -10,6 +10,7 @@ import type { LedgerPoint } from "./period-ledger";
 // Sun 8 Nov 2026 session came in with the Oct-26 import's catch-up (DHAN
 // history has it, though market-hours.ts keeps it out of live pricing).
 export const LEDGER_SPECIAL_SESSIONS: ReadonlySet<string> = new Set([
+  "2022-10-24", // Muhurat (Monday; otherwise a holiday)
   "2023-11-12", // Muhurat (Sunday)
   "2024-03-02", // DR test session (Saturday)
   "2024-05-18", // DR test session (Saturday)

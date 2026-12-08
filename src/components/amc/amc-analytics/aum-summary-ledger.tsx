@@ -44,6 +44,21 @@ function DeltaCell({ change }: { change: number | null }) {
   return <td className={`pl-delta pl-delta--${p.tone}`}>{p.text}</td>;
 }
 
+/** "Q4 FY 2027" → "Q4 FY 2026" (the same quarter a year earlier). */
+export function yearAgoQuarterLabel(label: string | null | undefined): string | null {
+  const m = label?.match(/^Q([1-4]) FY (\d{4})$/);
+  return m ? `Q${m[1]} FY ${Number(m[2]) - 1}` : null;
+}
+
+/** "Q3 FY 2027" → "Q4 FY 2027"; "Q4 FY 2027" → "Q1 FY 2028". */
+export function nextQuarterLabel(label: string | undefined): string | null {
+  const m = label?.match(/^Q([1-4]) FY (\d{4})$/);
+  if (!m) return null;
+  const q = Number(m[1]);
+  const fy = Number(m[2]);
+  return q === 4 ? `Q1 FY ${fy + 1}` : `Q${q + 1} FY ${fy}`;
+}
+
 function Num({ w }: { w: LedgerWindow }) {
   return <span className="pl-num">{formatLedgerInr(w.value)}</span>;
 }
@@ -97,11 +112,18 @@ export function AumSummaryLedger({
 }) {
   const lists: Record<LedgerPeriodKind, string[]> = { fy: model.fys, q: model.quarters, m: model.months };
   const [hideWeekdays, setHideWeekdays] = useState(true);
+  const [projectNext, setProjectNext] = useState(false);
+  // The projected next quarter: today's live AUM (the series' latest day,
+  // which carries the live overlay) taken as the whole quarter's average.
+  const latestQ = model.quarters.at(-1);
+  const projLabel = nextQuarterLabel(latestQ);
+  const projValue = projectNext && projLabel ? model.tail(1).value : null;
+  const showProj = projectNext && projLabel != null;
 
   const selRows = (kind: LedgerPeriodKind) => {
     const labels = selections[kind];
     const w0 = model.period(kind, labels[0]);
-    return labels.map((label, r) => {
+    const rows = labels.map((label, r) => {
       const w = r === 0 ? w0 : model.period(kind, label);
       return (
         <tr key={`${kind}-${r}`} className={r === 0 ? "pl-cur" : undefined}>
@@ -117,10 +139,55 @@ export function AumSummaryLedger({
             <Num w={w} />
           </td>
           <td className="pl-c-chg">{r === 0 ? null : <Badge change={ledgerChange(w0.value, w.value)} />}</td>
-          <td />
+          {/* No projected-vs on the current quarter's year-ago row (Q3 FY 2026): that row is for QoQ % only. */}
+          {kind === "q" && showProj && label !== yearAgoQuarterLabel(labels[0]) ? (
+            <td className="pl-c-chg">
+              <Badge change={ledgerChange(projValue, w.value)} />
+            </td>
+          ) : (
+            <td />
+          )}
         </tr>
       );
     });
+    // With the projection on, the projected quarter's year-ago quarter
+    // (Q4 FY 2027 → Q4 FY 2026) joins as an extra row, in time order, so the
+    // right column carries its YoY too. The selected rows stay as they are.
+    const ya = kind === "q" && showProj ? yearAgoQuarterLabel(projLabel) : null;
+    if (ya && model.quarters.includes(ya) && !labels.includes(ya)) {
+      const w = model.period("q", ya);
+      const at = labels.findIndex((l) => model.quarters.indexOf(l) < model.quarters.indexOf(ya));
+      const row = (
+        <tr key="q-proj-ya" className="pl-proj-ya">
+          <td>{ya}</td>
+          <td>
+            <Num w={w} />
+          </td>
+          <td className="pl-c-chg">
+            <Badge change={ledgerChange(w0.value, w.value)} />
+          </td>
+          <td className="pl-c-chg">
+            <Badge change={ledgerChange(projValue, w.value)} />
+          </td>
+        </tr>
+      );
+      rows.splice(at < 1 ? rows.length : at, 0, row);
+    }
+    return rows;
+  };
+
+  const projRow = () => {
+    if (!showProj || !projLabel) return null;
+    return (
+      <tr key="q-proj" className="pl-cur pl-proj" title={`Projection: today's live AUM held as the ${projLabel} average`}>
+        <td>{projLabel} (proj.)</td>
+        <td>
+          <span className="pl-num">{formatLedgerInr(projValue)}</span>
+        </td>
+        <td className="pl-c-chg" />
+        <td className="pl-c-chg" />
+      </tr>
+    );
   };
 
   const m0 = model.period("m", selections.m[0]);
@@ -157,6 +224,10 @@ export function AumSummaryLedger({
           <input type="checkbox" checked={hideWeekdays} onChange={(e) => setHideWeekdays(e.target.checked)} />
           Hide weekday tables
         </label>
+        <label className="pl-band-toggle pl-band-toggle--next" title="Add the next quarter, assuming today's live AUM is its average">
+          <input type="checkbox" checked={projectNext} onChange={(e) => setProjectNext(e.target.checked)} />
+          Project {projLabel ?? "next quarter"}
+        </label>
       </div>
       <div className="pl-row">
         <table className="pl-period">
@@ -171,7 +242,15 @@ export function AumSummaryLedger({
             {selRows("fy")}
           </tbody>
           <tbody className="pl-sec">
-            <HeaderRow cells={[{ text: "Quarter>>" }, { text: val }, { text: "QoQ %" }, { text: "" }]} />
+            <HeaderRow
+              cells={[
+                { text: "Quarter>>" },
+                { text: val },
+                { text: "QoQ %" },
+                showProj ? { text: "vs Proj.", title: `${projLabel} projected (today's live AUM) vs each quarter` } : { text: "" },
+              ]}
+            />
+            {projRow()}
             {selRows("q")}
           </tbody>
           <tbody className="pl-sec">

@@ -1,0 +1,132 @@
+// AMC Analytics → Industry SIP: the selected AMC's daily AUM YoY on an
+// N-day average (2026-12-07, the user's design). Days are trading days
+// (sessions), as in the Ratio / Regression moving averages (the user's
+// pick): for each session d, the average AUM over its last N sessions is
+// compared with the N sessions ending on the same date a year earlier; the Ratio,
+// Regression ratio and PE lines are put on the same N-day average so they
+// line up date for date. Pure, so it's tested.
+
+import type { DatedValue } from "./industry-sip-overlay";
+import { pearson } from "./industry-sip-overlay";
+
+/** Bounds for the Avg days box. */
+export const MIN_AVG_DAYS = 1;
+export const MAX_AVG_DAYS = 365;
+export const DEFAULT_AVG_DAYS = 30;
+
+const DAY_MS = 86_400_000;
+
+function toMs(date: string): number {
+  return Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
+}
+
+function toIso(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** `date` moved `days` calendar days. */
+export function addDays(date: string, days: number): string {
+  return toIso(toMs(date) + days * DAY_MS);
+}
+
+/** The same calendar date a year earlier (29 Feb → 28 Feb). */
+export function yearEarlier(date: string): string {
+  const y = Number(date.slice(0, 4)) - 1;
+  const md = date.slice(5);
+  if (md === "02-29") return `${y}-02-28`;
+  return `${y}-${md}`;
+}
+
+/** Clamp a typed Avg days value to a whole number in range. */
+export function clampAvgDays(n: number): number {
+  if (!Number.isFinite(n)) return DEFAULT_AVG_DAYS;
+  return Math.min(MAX_AVG_DAYS, Math.max(MIN_AVG_DAYS, Math.round(n)));
+}
+
+function sorted(rows: readonly DatedValue[]): DatedValue[] {
+  return rows.filter((r) => Number.isFinite(r.value)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+/**
+ * Each session's average over its last `days` sessions (trading days, as
+ * the Ratio / Regression moving averages count them). A session is left out
+ * until a whole window sits behind it, so the first point isn't the average
+ * of a couple of days.
+ */
+export function rollingAverage(rows: readonly DatedValue[], days: number): DatedValue[] {
+  const s = sorted(rows);
+  const out: DatedValue[] = [];
+  let sum = 0;
+  for (let i = 0; i < s.length; i++) {
+    sum += s[i].value;
+    if (i >= days) sum -= s[i - days].value;
+    if (i >= days - 1) out.push({ date: s[i].date, value: sum / days });
+  }
+  return out;
+}
+
+/**
+ * Daily AUM YoY on an N-session average: for each session d, the average of
+ * its last N sessions ÷ the average of the N sessions ending on (or just
+ * before) the same date a year earlier − 1, as a fraction (0.12 = +12%).
+ * A session is left out until N sessions sit on or before that year-earlier
+ * date, so the series starts about N sessions after the history's first
+ * anniversary.
+ */
+export function rollingYoy(rows: readonly DatedValue[], days: number): DatedValue[] {
+  const s = sorted(rows);
+  const prefix = [0];
+  for (const r of s) prefix.push(prefix.at(-1)! + r.value);
+  const avgEndingAt = (end: number) => (prefix[end + 1] - prefix[end + 1 - days]) / days;
+  const out: DatedValue[] = [];
+  let j = -1; // last index dated on or before yearEarlier(s[i].date)
+  for (let i = 0; i < s.length; i++) {
+    if (i < days - 1) continue;
+    const target = yearEarlier(s[i].date);
+    while (j + 1 < s.length && s[j + 1].date <= target) j++;
+    if (j < days - 1) continue;
+    const prev = avgEndingAt(j);
+    if (prev === 0) continue;
+    out.push({ date: s[i].date, value: avgEndingAt(i) / prev - 1 });
+  }
+  return out;
+}
+
+export interface DailyCorrelation {
+  r: number;
+  r2: number;
+  /** Paired sessions used. */
+  n: number;
+}
+
+/** Fewer paired sessions than this and no correlation is shown. */
+export const MIN_CORRELATION_DAYS = 60;
+
+/** Pearson r / R² of two daily series over the dates both have. */
+export function dailyCorrelation(a: readonly DatedValue[], b: readonly DatedValue[]): DailyCorrelation | null {
+  const bm = new Map(b.map((r) => [r.date, r.value]));
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const r of a) {
+    const v = bm.get(r.date);
+    if (v !== undefined) {
+      xs.push(r.value);
+      ys.push(v);
+    }
+  }
+  if (xs.length < MIN_CORRELATION_DAYS) return null;
+  const r = pearson(xs, ys);
+  return r === null ? null : { r, r2: r * r, n: xs.length };
+}
+
+/**
+ * Growth ÷ PE (2026-12-07, the user's third chart): growth in percentage
+ * points (0.126 → 12.6) over PE, for each dated PE value whose growth
+ * `growthAt` finds. PE ≤ 0 is left out.
+ */
+export function growthOverPe(pe: readonly DatedValue[], growthAt: (date: string) => number | null | undefined): DatedValue[] {
+  return pe.flatMap((p) => {
+    const g = growthAt(p.date);
+    return g === null || g === undefined || !(p.value > 0) ? [] : [{ date: p.date, value: (g * 100) / p.value }];
+  });
+}
