@@ -490,6 +490,10 @@
 .aa .aa-kv { width: 100%; border-collapse: collapse; font-size: 13px; }
 .aa .aa-kv th { text-align: left; font-weight: 400; color: var(--pl-ledger-cell); padding: 7px 12px; border-bottom: 1px solid var(--pl-ledger-rule); }
 .aa .aa-kv td { text-align: right; padding: 7px 12px; border-bottom: 1px solid var(--pl-ledger-rule); font-variant-numeric: tabular-nums; font-weight: 600; }
+.aa .aa-pat { table-layout: fixed; }
+.aa .aa-pat thead th { text-align: right; font-weight: 600; }
+.aa .aa-pat td { padding: 4px 6px; }
+.aa .aa-pat td .vm-in { border-color: #3b78d8; background: #fff; font-weight: 600; }
 .aa .aa-kv td .pl-chg { display: inline-flex; width: auto; padding: 2px 8px; }
 .aa .aa-warn { color: var(--pl-color-warning); font-size: 12px; padding: 0 12px 12px; margin: 0; }
 
