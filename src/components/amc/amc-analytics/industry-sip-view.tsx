@@ -173,6 +173,11 @@ const FLOW_TITLE: Record<FlowKey, string> = {
   netflow: "Industry equity net flows",
   bulk: "Industry equity bulk flows",
 };
+const FLOW_BAND: Record<FlowKey, string> = {
+  sip: "Industry SIP contributions",
+  netflow: "Industry equity net flows",
+  bulk: "Industry equity bulk flows (net flows − SIP)",
+};
 const FLOW_METRIC: Record<FlowKey, MonthlyFlowMetric> = {
   sip: "sipContributionsCr",
   netflow: "equityNetFlowsCr",
@@ -254,11 +259,6 @@ function LevelsTooltip({
 // heading gives how it moves with SIP YoY % (month averages): Corr and R²,
 // with SIP shifted by the lead / lag the stepper is on.
 // "SIP leads by 2 months" → "Net flow leads by 2 months" on the net flow chart.
-// "₹3,573 Cr", "−₹4,347 Cr": the sign ahead of the ₹ (bulk flows go negative).
-function rupeeCr(v: number): string {
-  return `${v < 0 ? "−" : ""}₹${formatLedgerInr(Math.abs(v))} Cr`;
-}
-
 function flowShiftText(shift: number, flowName: string): string {
   return sipShiftText(shift).replace(/^SIP/, flowName);
 }
@@ -277,7 +277,6 @@ function OverlayChart({
   avgDays,
   lineAvgDays,
   flowName,
-  flowVs,
   avgMonths,
 }: {
   k: SipOverlayKey;
@@ -299,8 +298,6 @@ function OverlayChart({
   lineAvgDays: number | null;
   /** The monthly trend's flow: "SIP", "Net flow" or "Bulk flow". */
   flowName: string;
-  /** What Corr and R² compare with: "SIP YoY", "Net flow YoY", or the bulk flow's ₹ level ("Bulk flow"). */
-  flowVs: string;
   /** Monthly trend: the N of its N-month average; the line's month averages are put on the same N months. */
   avgMonths: number;
 }) {
@@ -378,7 +375,7 @@ function OverlayChart({
           )
         ) : corr ? (
           <span>
-            vs {flowVs}
+            vs {flowName} YoY
             {avgNote || sipShift !== 0
               ? ` (${[avgNote.slice(2), sipShift !== 0 ? flowShiftText(sipShift, flowName) : ""].filter(Boolean).join(", ")})`
               : ""}
@@ -386,7 +383,7 @@ function OverlayChart({
           </span>
         ) : (
           <span>
-            Under {MIN_CORRELATION_MONTHS} months of overlap with {flowVs}
+            Under {MIN_CORRELATION_MONTHS} months of overlap with {flowName} YoY
             {sipShift !== 0 ? ` (${flowShiftText(sipShift, flowName)})` : ""} to compare
           </span>
         )}
@@ -745,20 +742,13 @@ function TrendPanel({
   // What the trend chart draws (2026-12-07, the user's dropdown): industry SIP,
   // or the selected AMC's daily AUM on an N-day average (Avg days is typed).
   // Net flows added 2026-12-08 (the user's call): industry equity net flows, drawn like the SIP.
-  // Bulk flows added 2026-12-08 (the user's call): equity net flows − SIP. They
-  // go negative most months, so a YoY % means nothing: the chart is drawn in ₹ Cr
-  // with Mean ±1 / ±2 SD bands and a Z-score, and has no YoY % or Growth ÷ PE.
+  // Bulk flows added 2026-12-08 (the user's call): equity net flows − SIP, drawn
+  // exactly like net flows (YoY % blank where the year-earlier average isn't positive).
   const [basis, setBasis] = useState<"sip" | "aum" | FlowKey>("sip");
   const aumOn = basis === "aum" && amc !== null;
   const flowKey: FlowKey = basis === "aum" ? "sip" : basis;
-  const netOn = flowKey === "netflow";
-  const bulkOn = flowKey === "bulk";
   const flowName = FLOW_NAME[flowKey];
   const flowTitle = FLOW_TITLE[flowKey];
-  // What the AMC lines' Corr and R² are taken against: the flow's YoY, or the bulk flow's ₹ level.
-  const flowVs = bulkOn ? flowName : `${flowName} YoY`;
-  // The bulk chart is Absolute only; the YoY % / Absolute choice is kept for the other charts.
-  const shownMode = bulkOn ? "abs" : mode;
   // The monthly charts average whole months: Avg months, typed, each chart its
   // own box (2026-12-08, the user's call: SIP opens on 1, net and bulk flows on 3).
   const [monthsText, setMonthsText] = useState<Record<FlowKey, string>>({
@@ -783,8 +773,7 @@ function TrendPanel({
   );
   const anyShown = COMPARE_KEYS.some((k) => shown[k]);
   // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
-  const [gpeToggle, setGpeOn] = useState(true);
-  const gpeOn = gpeToggle && !bulkOn;
+  const [gpeOn, setGpeOn] = useState(true);
   const { data: valuation, error: valuationError } = useAmcValuation(amc && (shown.pe || gpeOn) ? amc.slug : null);
   const full = useMemo(() => buildMonthlyFlowSeries(points, FLOW_METRIC[flowKey], avgMonths), [points, flowKey, avgMonths]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
@@ -804,12 +793,11 @@ function TrendPanel({
     label: o.value === "all" ? allRangeLabel(allWindow) : o.label,
   }));
   const yoys = series.map((p) => p.yoyPct).filter((v): v is number => v !== null);
-  // Bulk flows: the bands and Z-score are of the ₹ level itself.
-  const levels = series.map((p) => p.value);
-  const stats = meanSd(bulkOn ? levels : yoys);
-  const current = (bulkOn ? levels : yoys).at(-1) ?? null;
+  const stats = meanSd(yoys);
+  const current = yoys.at(-1) ?? null;
   const z = stats && current !== null && stats.sd !== 0 ? (current - stats.mean) / stats.sd : null;
   const bandValues = stats ? BANDS.map((b) => stats.mean + b.k * stats.sd) : [];
+  const absScale = niceScale(series.map((p) => p.value));
   const yoyScale = niceScale([...yoys, ...bandValues]);
   const tooltipStyle = {
     background: "#fff",
@@ -831,11 +819,7 @@ function TrendPanel({
   // the whole history, so a shift can bring in SIP from before the window.
   // The bands, Mean and Z-score stay those of the months as published.
   const [sipShift, setSipShift] = useState(0);
-  // Bulk flows: the AMC lines are compared with the ₹ level, not a YoY.
-  const sipYoyAll = useMemo(
-    () => new Map(full.flatMap((p) => (bulkOn ? [[p.key, p.value] as const] : p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const]))),
-    [full, bulkOn]
-  );
+  const sipYoyAll = useMemo(() => new Map(full.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const]))), [full]);
   const plotted = useMemo(() => {
     if (sipShift === 0) return series;
     const byKey = new Map(full.map((p) => [p.key, p]));
@@ -849,10 +833,7 @@ function TrendPanel({
   // The axes cover what's drawn: a shift can bring in SIP from outside the window.
   const shownYoyScale =
     sipShift === 0 ? yoyScale : niceScale([...plotted.flatMap((p) => (p.yoyPct === null ? [] : [p.yoyPct])), ...bandValues]);
-  const shownAbsScale = niceScale([
-    ...(sipShift === 0 ? series.map((p) => p.value) : plotted.flatMap((p) => (p.value === null ? [] : [p.value]))),
-    ...(bulkOn ? bandValues : []),
-  ]);
+  const shownAbsScale = sipShift === 0 ? absScale : niceScale(plotted.flatMap((p) => (p.value === null ? [] : [p.value])));
   const windowStart = months.length ? `${months[0]}-01` : null;
   const lineRange: RangeOption = windowStart ? (`from:${windowStart}` as RangeOption) : range;
   // Today's (IST) month is still running: no month average for it in the correlations.
@@ -955,8 +936,7 @@ function TrendPanel({
           </>
         ) : (
           <>
-            {bulkOn ? "Industry equity bulk flows (net flows − SIP)" : netOn ? "Industry equity net flows" : "Industry SIP contributions"} ·{" "}
-            {shownMode === "yoy" ? "YoY growth" : "trend"}{" "}
+            {FLOW_BAND[flowKey]} · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
             <span className="pl-band-unit">
               ₹ Cr · AMFI{avgMonths > 1 ? ` · ${avgMonths}-month average` : ""} · data to {monthLabel(latest)}
             </span>
@@ -1017,17 +997,15 @@ function TrendPanel({
           <span className="is-seg">
             <RangeFromButton value={range} onChange={setRange} label={fromRangeLabel(range, allWindow)} max={allWindow?.to} />
           </span>
-          {!bulkOn && (
-            <Segment
-              label="Chart mode"
-              options={[
-                { value: "abs" as const, label: "Absolute" },
-                { value: "yoy" as const, label: "YoY %" },
-              ]}
-              value={mode}
-              onChange={setMode}
-            />
-          )}
+          <Segment
+            label="Chart mode"
+            options={[
+              { value: "abs" as const, label: "Absolute" },
+              { value: "yoy" as const, label: "YoY %" },
+            ]}
+            value={mode}
+            onChange={setMode}
+          />
           {capped && range !== "all" && longerThanDataNote(range, allWindow) && (
             <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
           )}
@@ -1050,18 +1028,16 @@ function TrendPanel({
                 {OVERLAY_LABEL[k]}
               </button>
             ))}
-            {!bulkOn && (
-              <button
-                type="button"
-                aria-pressed={gpeOn}
-                disabled={!amc}
-                onClick={() => setGpeOn((v) => !v)}
-                title={amc ? `Show ${aumOn ? "AUM" : flowName} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
-              >
-                <span className="is-sw" style={{ background: GPE_COLOR }} />
-                Growth ÷ PE
-              </button>
-            )}
+            <button
+              type="button"
+              aria-pressed={gpeOn}
+              disabled={!amc}
+              onClick={() => setGpeOn((v) => !v)}
+              title={amc ? `Show ${aumOn ? "AUM" : flowName} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
+            >
+              <span className="is-sw" style={{ background: GPE_COLOR }} />
+              Growth ÷ PE
+            </button>
           </span>
           {aumOn && (overlayKeys.some((k) => shown[k]) || gpeOn) && (
             <Segment
@@ -1121,12 +1097,9 @@ function TrendPanel({
         <AumMainChart amc={amc} yoyRows={aumYoy} absRows={aumAbs} mode={mode} avgDays={avgDays} firstPossible={aumFirstPossible} />
       ) : (
         <>
-          {(shownMode === "yoy" || bulkOn) && stats && current !== null && z !== null && (
+          {mode === "yoy" && stats && current !== null && z !== null && (
             <p className="is-read">
-              {bulkOn
-                ? `Mean ${rupeeCr(stats.mean)} · Current ${rupeeCr(current)}`
-                : `Mean YoY ${pctText(stats.mean)} · Current ${pctText(current)}`}{" "}
-              ·{" "}
+              Mean YoY {pctText(stats.mean)} · Current {pctText(current)} ·{" "}
               <span className={z >= 0 ? "is-z-pos" : "is-z-neg"}>
                 Z-score {z >= 0 ? "+" : ""}
                 {z.toFixed(2)}σ
@@ -1143,8 +1116,8 @@ function TrendPanel({
           )}
           <div className="is-chart">
             <ResponsiveContainer width="100%" height="100%">
-              {shownMode === "abs" ? (
-                <LineChart data={plotted} margin={{ top: 12, right: bulkOn ? 48 : 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
+              {mode === "abs" ? (
+                <LineChart data={plotted} margin={{ top: 12, right: 24, left: 8, bottom: 4 }} syncId={SYNC_ID}>
                   <CartesianGrid stroke="#eef0f3" vertical={false} />
                   <XAxis dataKey="key" tickFormatter={monthShortLabel} tick={{ fontSize: 11, fill: "#686b72" }} minTickGap={24} />
                   <YAxis
@@ -1154,43 +1127,14 @@ function TrendPanel({
                     tick={{ fontSize: 11, fill: "#686b72" }}
                     width={64}
                   />
-                  {bulkOn ? (
-                    <Tooltip
-                      content={(p) => (
-                        <LevelsTooltip
-                          active={p.active}
-                          payload={p.payload}
-                          label={p.label}
-                          title={`${flowTitle}${avgMonths > 1 ? ` (${avgMonths}M avg)` : ""}`}
-                          valueName="₹ Cr"
-                          when={sipMonthAt}
-                          fmt={(v) => formatLedgerInr(v)}
-                          stats={stats}
-                        />
-                      )}
-                    />
-                  ) : (
-                    <Tooltip
-                      contentStyle={tooltipStyle}
-                      labelFormatter={(k) => sipMonthAt(String(k))}
-                      formatter={(v) => [
-                        typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—",
-                        avgMonths > 1 ? `${flowName} (${avgMonths}M avg)` : flowName,
-                      ]}
-                    />
-                  )}
-                  {bulkOn && <ReferenceLine y={0} stroke="#b9bcc2" />}
-                  {bulkOn &&
-                    stats &&
-                    BANDS.map((b) => (
-                      <ReferenceLine
-                        key={b.key}
-                        y={stats.mean + b.k * stats.sd}
-                        stroke={b.color}
-                        strokeDasharray={b.k === 0 ? undefined : "4 4"}
-                        label={{ value: b.label, position: "right", fontSize: 10, fill: b.color }}
-                      />
-                    ))}
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelFormatter={(k) => sipMonthAt(String(k))}
+                    formatter={(v) => [
+                      typeof v === "number" ? `₹${formatLedgerInr(v)} Cr` : "—",
+                      avgMonths > 1 ? `${flowName} (${avgMonths}M avg)` : flowName,
+                    ]}
+                  />
                   <Line
                     type="monotone"
                     dataKey="value"
@@ -1275,7 +1219,6 @@ function TrendPanel({
               avgDays={avgDays}
               lineAvgDays={aumLineView === "avg" ? avgDays : null}
               flowName={flowName}
-              flowVs={flowVs}
               avgMonths={avgMonths}
             />
           ))}
@@ -1396,8 +1339,8 @@ export function IndustrySipView({
         charts, Avg months averages the last N months and compares them with the same N months a year earlier (SIP opens on 1, net flows on
         3); the PE and Ratio month averages are put on the same N months. A month whose year-earlier average isn&apos;t positive has no YoY.
         Bulk flows are equity net flows minus SIP contributions (AMFI&apos;s SIP total, which also holds some non-equity SIPs; the same
-        figure as the Summary tab&apos;s Bulk Flows). They are negative in many months, so the chart is drawn in ₹ Cr on a 3-month average
-        by default, with Mean ±1 / ±2 SD bands and a Z-score of the level; Corr and R² compare the AMC lines with that level.
+        figure as the Summary tab&apos;s Bulk Flows), drawn like net flows on a 3-month average by default. They are negative in many
+        months, and those months&apos; year-later YoY is left blank.
       </p>
     </div>
   );
