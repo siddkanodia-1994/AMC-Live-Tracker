@@ -33,6 +33,13 @@ export default function AdminPage() {
       if (!res.ok) throw new Error("Incorrect admin secret");
       storeAdminSecret(inputValue);
       setSecret(inputValue);
+      // The same secret signs this browser in as the dashboard's owner, so
+      // AMC Analytics edits save for everyone without a second sign-in.
+      await fetch("/api/owner/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret: inputValue }),
+      }).catch(() => undefined);
     } catch {
       setError("Incorrect admin secret");
     } finally {

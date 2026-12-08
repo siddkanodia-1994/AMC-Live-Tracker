@@ -8,6 +8,8 @@ import { revalidateAmcInputs, saveAmcInput, useAmcAnalyticsScore } from "@/hooks
 import { computeSipGrowth, effectiveSipValues, type SipFive, type SipThirdRowBases } from "@/lib/aum/sip-growth";
 import { sipByMonth, thirdRowMonthBases, thirdRowQuarterBases } from "@/lib/aum/industry-sip";
 import { useIndustryMonthlyFlows } from "@/hooks/use-industry-monthly-flows";
+import { OWNER_ONLY_TITLE, usePrivateMark } from "./private-edits-ui";
+import { useOwnerSession } from "@/hooks/use-owner-session";
 import { Pct, SavedNumberInput } from "./sections";
 import { SipMatrix } from "./sip-matrix";
 
@@ -61,6 +63,8 @@ function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs;
   const growth = computeSipGrowth(values);
   const titles = rowTitles(labelList(sheet.sipAmcLabels));
   const abbrev = getAmcAbbreviation(sheet.amcId);
+  const { owner } = useOwnerSession();
+  const markOf = usePrivateMark();
   return (
     <section className="pl-panel ss-card">
       <div className="pl-band">
@@ -72,7 +76,8 @@ function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs;
           className="vm-sel ss-sel"
           aria-label="Latest quarter"
           value={sheet.sipAmcLatestQuarter}
-          disabled={!editable}
+          disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
           onChange={(e) => saveField("sipAmcLatestQuarter", Number(e.target.value)).catch((err) => toast.error(err.message))}
         >
           {[1, 2, 3, 4].map((q) => (
@@ -85,7 +90,8 @@ function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs;
           className="vm-sel ss-sel"
           aria-label="Fiscal year"
           value={sheet.sipAmcLatestFy}
-          disabled={!editable}
+          disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
           onChange={(e) => saveField("sipAmcLatestFy", Number(e.target.value)).catch((err) => toast.error(err.message))}
         >
           {aroundOptions(sheet.sipAmcLatestFy).map((fy) => (
@@ -111,7 +117,14 @@ function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs;
                 <th scope="row">{titles[i]}</th>
                 <td className={editable ? "ss-in" : undefined}>
                   {editable ? (
-                    <SavedNumberInput value={m[valField]} onSave={(x) => saveField(valField, x)} ariaLabel={`${titles[i]} SIP`} decimals={0} grouped />
+                    <SavedNumberInput
+                      value={m[valField]}
+                      onSave={(x) => saveField(valField, x)}
+                      ariaLabel={`${titles[i]} SIP`}
+                      decimals={0}
+                      grouped
+                      mine={markOf({ kind: "input", amcId: sheet.amcId, field: valField })}
+                    />
                   ) : (
                     formatLedgerInr(m[valField])
                   )}
@@ -157,6 +170,8 @@ function IndustrySipCard({
   const growth = computeSipGrowth(effective, thirdRowBases);
   const titles = labels ? rowTitles(labelList(labels)) : ["Latest", "Previous", "Previous", "Last year", "Last year"];
   const estimateStep = estimate && effective[0] !== null && effective[0] !== 0 ? estimate.valueCr / effective[0] - 1 : null;
+  const { owner } = useOwnerSession();
+  const markOf = usePrivateMark();
 
   return (
     <section className="pl-panel ss-card">
@@ -171,7 +186,8 @@ function IndustrySipCard({
               className="vm-sel ss-sel"
               aria-label="Industry latest quarter"
               value={qAuto.anchorQuarter}
-              disabled={!editable}
+              disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
               onChange={(e) => saveShared({ quarterFy: qAuto.anchorFy, quarter: Number(e.target.value) })}
             >
               {[1, 2, 3, 4].map((q) => (
@@ -184,7 +200,8 @@ function IndustrySipCard({
               className="vm-sel ss-sel"
               aria-label="Industry fiscal year"
               value={qAuto.anchorFy}
-              disabled={!editable}
+              disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
               onChange={(e) => saveShared({ quarterFy: Number(e.target.value), quarter: qAuto.anchorQuarter })}
             >
               {aroundOptions(qAuto.anchorFy).map((fy) => (
@@ -200,7 +217,8 @@ function IndustrySipCard({
               className="vm-sel ss-sel"
               aria-label="Industry latest month"
               value={mAuto.anchorMonth}
-              disabled={!editable}
+              disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
               onChange={(e) => saveShared({ month: `${mAuto.anchorYear}-${e.target.value.padStart(2, "0")}` })}
             >
               {MONTH_ABBREV.map((name, i) => (
@@ -213,7 +231,8 @@ function IndustrySipCard({
               className="vm-sel ss-sel"
               aria-label="Industry year"
               value={mAuto.anchorYear}
-              disabled={!editable}
+              disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
               onChange={(e) => saveShared({ month: `${e.target.value}-${String(mAuto.anchorMonth).padStart(2, "0")}` })}
             >
               {aroundOptions(mAuto.anchorYear).map((y) => (
@@ -230,12 +249,13 @@ function IndustrySipCard({
           <input
             type="checkbox"
             checked={Boolean(estimate)}
-            disabled={!editable}
+            disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
             onChange={(e) => saveShared({ enabled: e.target.checked }, "/api/sip-industry-estimate-toggle")}
           />
           Show estimated next {kind}
         </label>
-        <span className="ss-shared">Shared setting for every AMC</span>
+        <span className="ss-shared">Shared setting for every AMC{owner ? "" : " · owner only"}</span>
       </div>
       <div className="ss-scroll">
         <table className="ss-t">
@@ -261,6 +281,7 @@ function IndustrySipCard({
                       placeholder={formatLedgerInr(auto[i])}
                       muted={m[f] === null}
                       grouped
+                      mine={markOf({ kind: "input", amcId: sheet.amcId, field: f })}
                     />
                   ) : (
                     formatLedgerInr(effective[i])
@@ -295,6 +316,7 @@ function AmcScoreCard({ amcId, editable, saveField }: { amcId: number; editable:
   const { data, error } = useAmcAnalyticsScore(amcId);
   const card = data?.card ?? null;
   const dates = data?.availableDates ?? [];
+  const { owner } = useOwnerSession();
   return (
     <section className="pl-panel ss-card">
       <div className="pl-band">
@@ -307,7 +329,8 @@ function AmcScoreCard({ amcId, editable, saveField }: { amcId: number; editable:
             className="vm-sel ss-sel ss-sel--wide"
             aria-label="AMC Score anchor date"
             value={card.anchorDate}
-            disabled={!editable}
+            disabled={!editable || !owner}
+            title={owner ? undefined : OWNER_ONLY_TITLE}
             onChange={(e) => saveField("amcScoreAnchorDate", e.target.value).catch((err) => toast.error(err.message))}
           >
             {dates.map((d) => (
@@ -393,7 +416,7 @@ export function SipScoreSection({ slug, inputs }: { slug: string; inputs: AmcAna
         <IndustrySipCard kind="month" sheet={s} editable={editable} saveField={saveField} effective={industryM} thirdRowBases={monthBases} />
       </div>
       <p className="aa-note">
-        Blue cells save straight away and are shared by everyone. Grey industry figures come from AMFI; type to override, clear to go back. The industry anchors and the estimate switch are shared
+        Blue cells save straight away: for everyone when the owner is signed in, otherwise only in your browser. Grey industry figures come from AMFI; type to override, clear to go back. The industry anchors and the estimate switch are shared
         settings that change every AMC&apos;s cards.
       </p>
       <SipMatrix slug={slug} />

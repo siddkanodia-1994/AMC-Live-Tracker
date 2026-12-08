@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { withErrorHandling } from "@/lib/api/with-error-handling";
+import { withOwnerAuth } from "@/lib/api/with-owner-auth";
 import { deleteSipPctQuarter, getSipPctLastQuarter, getSipQuarterlyMatrix, setSipEqAumPct, setSipPctLastQuarter } from "@/lib/aum/sip-quarterly";
 import { MATRIX_FIRST_QUARTER } from "@/lib/aum/sip-quarterly-matrix";
 
@@ -19,12 +20,12 @@ function readQuarter(body: Record<string, unknown> | null): { fy: number; q: num
   return { fy, q };
 }
 
-// The SIP / Eq AUM % heat map's edits. No auth gate, like the other AMC
-// Analytics inputs.
+// The SIP / Eq AUM % heat map's edits. Owner-only, like the other AMC
+// Analytics inputs; visitors' cell edits stay in their own browser.
 //   { action: "set", amcId, fy, q, value }  value: fraction (0.094) or null
 //   { action: "add-quarter", fy, q }        the new newest column
 //   { action: "delete-quarter", fy, q }     the newest column; clears its % for every AMC
-export const POST = withErrorHandling(async (request: Request) => {
+export const POST = withOwnerAuth(withErrorHandling(async (request: Request) => {
   const body = await request.json().catch(() => null);
   const quarter = readQuarter(body);
   if (!quarter) return NextResponse.json({ error: "fy and q (1-4) must name a quarter from Q1FY25" }, { status: 400 });
@@ -45,4 +46,4 @@ export const POST = withErrorHandling(async (request: Request) => {
     return NextResponse.json({ error: 'action must be "set", "add-quarter" or "delete-quarter"' }, { status: 400 });
   }
   return NextResponse.json({ ok: true });
-});
+}));

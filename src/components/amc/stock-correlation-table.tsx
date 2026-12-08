@@ -1,5 +1,6 @@
 "use client";
 
+import { useOwnerSession } from "@/hooks/use-owner-session";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -795,6 +796,7 @@ function zScoreClass(z: number): string {
 
 export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot } = {}) {
   const { data: loaded, error, isLoading } = useAmcStockCorrelations();
+  const { owner } = useOwnerSession();
   // Today's live share price and live AUM laid over each AMC's history, so
   // Share Price, fair value, upside and the what-if columns follow the
   // market every 45s instead of freezing at page load.
@@ -1081,8 +1083,12 @@ export function StockCorrelationTable({ liveAum }: { liveAum?: LiveAumSnapshot }
           <button
             type="button"
             onClick={handleSaveDefaults}
-            disabled={isSaving}
-            title="Save the current period, ratio basis, moving average, and toggle settings as the default every visitor sees"
+            disabled={isSaving || !owner}
+            title={
+              owner
+                ? "Save the current period, ratio basis, moving average, and toggle settings as the default every visitor sees"
+                : "These defaults also drive AMC Analytics, so only the owner can save them (sign in at the top of AMC Analytics). Your choices still apply on screen."
+            }
             className="rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground disabled:opacity-50"
           >
             {isSaving ? "Saving…" : "Save as default"}

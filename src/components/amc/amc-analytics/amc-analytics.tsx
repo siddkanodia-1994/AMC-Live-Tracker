@@ -24,6 +24,7 @@ import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summa
 import { AumSummaryLedger, type LedgerSelectKey, type LedgerSelections } from "./aum-summary-ledger";
 import { AumPredictorSection, LivePredictorSection, PatEstimatesSection, RatioSection, RegressionSection, useFitControls, ValuationModelSection } from "./sections";
 import { SipScoreSection } from "./sip-score-section";
+import { PrivateEditsBar } from "./private-edits-ui";
 import { IndustrySipView } from "./industry-sip-view";
 import { useIndustryMonthlyFlows } from "@/hooks/use-industry-monthly-flows";
 import { parseScorePath, SCORE_HOME, SCORE_PARAM, scoreHref, ScoreNavProvider } from "@/components/amc/score/score-nav";
@@ -474,6 +475,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             whatever was typed or toggled in them. */}
         <div hidden={group === "score"}>
         <h2 className="aa-title">{active.label}</h2>
+        <PrivateEditsBar />
         <div className="aa-body">
           {error ? (
             <p className="aa-note">Could not load the AUM history: {error.message}</p>
