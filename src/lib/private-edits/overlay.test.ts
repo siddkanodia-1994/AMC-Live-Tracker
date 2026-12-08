@@ -5,12 +5,15 @@ import {
   EMPTY_PRIVATE_EDITS,
   isPrivateCell,
   overlayInputs,
+  overlayManualFy,
   overlayPeOverrides,
   overlaySipPct,
   overlayTargetFy,
   parsePrivateEdits,
   withEstimate,
   withInput,
+  withManualFy,
+  withManualFyYear,
   withoutCell,
   withPe,
   withSipPct,
@@ -89,5 +92,23 @@ describe("private edits overlay", () => {
     const e = withTargetFy(withInput(EMPTY_PRIVATE_EDITS, 7, "noOfSharesCr", 22), 2030);
     expect(parsePrivateEdits(JSON.stringify(e))).toEqual(e);
     expect(parsePrivateEdits(JSON.stringify({ v: 1, inputs: [1], targetFy: "x" }))).toEqual(EMPTY_PRIVATE_EDITS);
+  });
+
+  it("lays the manual FY row's year and values over the owner's, and resets them", () => {
+    const owner = { fiscalYear: 2028, values: { "2028": { "hdfc-mutual-fund": 500000, sbi: 90000 } } };
+    expect(overlayManualFy(owner, EMPTY_PRIVATE_EDITS)).toBe(owner);
+    let e = withManualFy(EMPTY_PRIVATE_EDITS, 2028, "hdfc-mutual-fund", 540000);
+    e = withManualFy(e, 2028, "sbi", null);
+    e = withManualFyYear(e, 2029);
+    const o = overlayManualFy(owner, e);
+    expect(o.fiscalYear).toBe(2029);
+    expect(o.values["2028"]).toEqual({ "hdfc-mutual-fund": 540000 });
+    expect(countPrivateEdits(e)).toBe(3);
+    expect(isPrivateCell(e, { kind: "manualFy", fiscalYear: 2028, slug: "sbi" })).toBe(true);
+    expect(parsePrivateEdits(JSON.stringify(e))).toEqual(e);
+    e = withoutCell(e, { kind: "manualFy", fiscalYear: 2028, slug: "sbi" });
+    e = withoutCell(e, { kind: "manualFy", fiscalYear: 2028, slug: "hdfc-mutual-fund" });
+    e = withoutCell(e, { kind: "manualFyYear" });
+    expect(e).toEqual(EMPTY_PRIVATE_EDITS);
   });
 });

@@ -4,7 +4,19 @@ import { toast } from "sonner";
 import type { AmcAnalyticsField, AmcAnalyticsInputs } from "@/lib/aum/amc-analytics-inputs";
 import type { AmcScoreCard } from "@/lib/aum/amc-score";
 import type { PeOverrides, PeScenario } from "@/lib/valuation/pe-overrides";
-import { overlayInputs, overlayPeOverrides, overlayTargetFy, withEstimate, withInput, withPe, withTargetFy } from "@/lib/private-edits/overlay";
+import { EMPTY_MANUAL_FY_ROW, type ManualFyRow } from "@/lib/aum/manual-fy-row";
+import {
+  overlayInputs,
+  overlayManualFy,
+  overlayPeOverrides,
+  overlayTargetFy,
+  withEstimate,
+  withInput,
+  withManualFy,
+  withManualFyYear,
+  withPe,
+  withTargetFy,
+} from "@/lib/private-edits/overlay";
 import { updatePrivateEdits, usePrivateEdits } from "@/lib/private-edits/store";
 import { markSignedOut, resolveOwner, useOwnerSession } from "./use-owner-session";
 
@@ -142,4 +154,37 @@ export async function savePeOverride(slug: string, scenario: PeScenario, value: 
     () => updatePrivateEdits((e) => withPe(e, slug, scenario, value))
   );
   if (shared) await globalMutate(peOverridesKey);
+}
+
+export const manualFyKey = "/api/amc-analytics/manual-fy";
+
+/** The AUM Summary's manual FY row (year label + each AMC's typed AUM): the owner's, with a visitor's own edits on top. */
+export function useManualFyRow() {
+  const swr = useSWR<ManualFyRow>(manualFyKey, fetcher, { revalidateOnFocus: false });
+  const { owner } = useOwnerSession();
+  const edits = usePrivateEdits();
+  const raw = swr.data;
+  const data = useMemo(() => {
+    const base = raw ?? EMPTY_MANUAL_FY_ROW;
+    return owner ? base : overlayManualFy(base, edits);
+  }, [raw, owner, edits]);
+  return { data, loaded: raw !== undefined, error: swr.error };
+}
+
+/** One AMC's AUM for the manual year: owner for everyone, visitor in this browser. */
+export async function saveManualFyValue(fiscalYear: number, slug: string, value: number | null): Promise<void> {
+  const shared = await saveSharedOrPrivate(
+    () => postJson(manualFyKey, { fiscalYear, slug, value }),
+    () => updatePrivateEdits((e) => withManualFy(e, fiscalYear, slug, value))
+  );
+  if (shared) await globalMutate(manualFyKey);
+}
+
+/** The manual row's year (FY 2028 → FY 2029), for every AMC. */
+export async function saveManualFyYear(fiscalYear: number): Promise<void> {
+  const shared = await saveSharedOrPrivate(
+    () => postJson(manualFyKey, { fiscalYear }),
+    () => updatePrivateEdits((e) => withManualFyYear(e, fiscalYear))
+  );
+  if (shared) await globalMutate(manualFyKey);
 }

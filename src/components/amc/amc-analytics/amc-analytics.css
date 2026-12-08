@@ -191,6 +191,10 @@
 /* Projected next quarter (today's live AUM held for the quarter): italic, dashed underline. */
 .aa .pl-period tr.pl-proj td { font-style: italic; border-bottom: 1px dashed var(--pl-color-text-muted); }
 .aa .pl-period tr.pl-proj td:first-child { padding-left: 12px; }
+/* Manually entered later year (FY 2028): the AUM is a typed input cell. */
+.aa .pl-period td.pl-c-in { padding-top: 2px; padding-bottom: 2px; }
+.aa .pl-period td.pl-c-in .vm-in { border-color: #3b78d8; background: #fff; font-weight: 600; padding: 1px 6px; }
+.aa .pl-period tr.pl-manual td { overflow: visible; }
 .aa .pl-period td.pl-muted { color: var(--pl-color-text-muted); font-size: 11.5px; }
 
 .aa .pl-num { font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }

@@ -12,6 +12,11 @@ import {
   type LedgerWindow,
   type PeriodLedger,
 } from "@/lib/aum/period-ledger";
+import { fyNumber, projectFyAverage } from "@/lib/aum/fy-projection";
+import { MANUAL_FY_MAX, manualFyValue } from "@/lib/aum/manual-fy-row";
+import { saveManualFyValue, saveManualFyYear, useManualFyRow } from "@/hooks/use-amc-analytics-inputs";
+import { usePrivateMark } from "./private-edits-ui";
+import { SavedNumberInput } from "./sections";
 
 // The Period Ledger's three tables (period | weekday | quarter-by-weekday)
 // for one AMC, markup and class names as the design system's reference
@@ -99,12 +104,15 @@ function HeaderRow({ cells }: { cells: { text: string; title?: string }[] }) {
 
 export function AumSummaryLedger({
   model,
+  slug,
   title,
   unitLine,
   selections,
   onSelect,
 }: {
   model: PeriodLedger;
+  /** The AMC on screen: keys its manual FY figure. */
+  slug: string;
   title: string;
   unitLine: string;
   selections: LedgerSelections;
@@ -119,6 +127,21 @@ export function AumSummaryLedger({
   const projLabel = nextQuarterLabel(latestQ);
   const projValue = projectNext && projLabel ? model.tail(1).value : null;
   const showProj = projectNext && projLabel != null;
+
+  // With the projection on, the Financial Year table gains two rows: the
+  // current FY's projected average (today's live AUM held for each trading
+  // day left in the year), and above it a manually entered later year
+  // (FY 2028 by default, label changeable) whose YoY is vs that projection.
+  const curFyLabel = model.fys.at(-1) ?? null;
+  const curFy = fyNumber(curFyLabel);
+  const fyProj =
+    showProj && curFy != null ? projectFyAverage(model.period("fy", curFyLabel), model.tail(1).value, model.lastDate, curFy) : null;
+  const prevFyValue = curFy != null ? model.period("fy", `FY ${curFy - 1}`).value : null;
+  const manual = useManualFyRow();
+  const markOf = usePrivateMark();
+  const manualFy = curFy != null ? Math.max(manual.data.fiscalYear, curFy + 1) : manual.data.fiscalYear;
+  const manualValue = manualFyValue(manual.data, manualFy, slug);
+  const manualYears = curFy != null ? Array.from({ length: Math.max(1, MANUAL_FY_MAX - curFy) }, (_, i) => curFy + 1 + i) : [manualFy];
 
   const selRows = (kind: LedgerPeriodKind) => {
     const labels = selections[kind];
@@ -174,6 +197,63 @@ export function AumSummaryLedger({
       rows.splice(at < 1 ? rows.length : at, 0, row);
     }
     return rows;
+  };
+
+  const fyExtraRows = () => {
+    if (!fyProj || curFy == null) return null;
+    const yearMark = markOf({ kind: "manualFyYear" });
+    return [
+      <tr key="fy-manual" className="pl-cur pl-manual" title={`Typed FY ${manualFy} daily-average AUM; YoY is vs FY ${curFy} (proj.)`}>
+        <td className="pl-c-sel">
+          <span className={yearMark ? "vm-mine" : undefined}>
+            <select
+              className="pl-sel"
+              aria-label="Manual financial year"
+              value={manualFy}
+              onChange={(e) => void saveManualFyYear(Number(e.target.value)).catch(() => undefined)}
+            >
+              {manualYears.map((fy) => (
+                <option key={fy} value={fy}>
+                  FY {fy}
+                </option>
+              ))}
+            </select>
+            {yearMark ? (
+              <button type="button" className="vm-reset" onClick={yearMark.onReset} aria-label="Year: back to the owner's" title="Back to the owner's year">
+                ↺
+              </button>
+            ) : null}
+          </span>
+        </td>
+        <td className="pl-c-in">
+          <SavedNumberInput
+            value={manualValue}
+            decimals={0}
+            grouped
+            placeholder="Enter"
+            ariaLabel={`FY ${manualFy} AUM (₹ Cr)`}
+            onSave={(v) => saveManualFyValue(manualFy, slug, v)}
+            mine={markOf({ kind: "manualFy", fiscalYear: manualFy, slug })}
+          />
+        </td>
+        <td className="pl-c-chg">{manualValue != null ? <Badge change={ledgerChange(manualValue, fyProj.value)} /> : null}</td>
+        <td />
+      </tr>,
+      <tr
+        key="fy-proj"
+        className="pl-cur pl-proj"
+        title={`Projection: FY ${curFy} so far (${fyProj.observedDays} trading days) plus today's live AUM for the ${fyProj.remainingDays} trading days left to 31 Mar ${curFy}`}
+      >
+        <td>FY {curFy} (proj.)</td>
+        <td>
+          <span className="pl-num">{formatLedgerInr(fyProj.value)}</span>
+        </td>
+        <td className="pl-c-chg">
+          <Badge change={ledgerChange(fyProj.value, prevFyValue)} />
+        </td>
+        <td className="pl-c-chg" />
+      </tr>,
+    ];
   };
 
   const projRow = () => {
@@ -239,6 +319,7 @@ export function AumSummaryLedger({
           </colgroup>
           <tbody className="pl-sec">
             <HeaderRow cells={[{ text: "Financial Year" }, { text: "Total" }, { text: "YoY %" }, { text: "" }]} />
+            {fyExtraRows()}
             {selRows("fy")}
           </tbody>
           <tbody className="pl-sec">

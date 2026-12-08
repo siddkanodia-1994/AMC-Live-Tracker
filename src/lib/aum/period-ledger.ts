@@ -128,6 +128,8 @@ export interface PeriodLedger {
   fys: string[];
   quarters: string[];
   months: string[];
+  /** The latest observed day (YYYY-MM-DD), or null with no data. */
+  lastDate: string | null;
   period(kind: LedgerPeriodKind, label: string | null | undefined): LedgerWindow;
   /** The `half` (125) observed days ending on the month's last observed day. */
   half(monthLabel: string | null | undefined): LedgerWindow;
@@ -201,6 +203,7 @@ export function buildPeriodLedger(points: LedgerPoint[]): PeriodLedger {
     fys,
     quarters,
     months,
+    lastDate: rows.at(-1)?.iso ?? null,
     period(kind, label) {
       return windowOf(label ? by[kind].get(label) : null);
     },
