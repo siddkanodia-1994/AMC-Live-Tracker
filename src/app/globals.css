@@ -174,3 +174,8 @@
   --foreground: oklch(0.985 0 0);
   --muted-foreground: oklch(0.708 0 0);
 }
+
+/* Header stats row folded away by HeaderStatsToggle. */
+html[data-header-stats-collapsed] #header-stats-slot {
+  display: none;
+}
