@@ -3,6 +3,7 @@ import { DownloadExcelButton } from "./download-excel-button";
 import { FlowEstimateToggle } from "./flow-estimate-toggle";
 import { GoldSilverBlendToggle } from "./gold-silver-blend-toggle";
 import { HeaderStatsSlot } from "./header-stats-slot";
+import { HeaderStatsToggle } from "./header-stats-toggle";
 import { LiveClockBadge } from "./live-clock-badge";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -26,6 +27,7 @@ export function Header() {
           <GoldSilverBlendToggle />
           <LiveClockBadge />
           <ThemeToggle />
+          <HeaderStatsToggle />
         </nav>
       </div>
     </header>

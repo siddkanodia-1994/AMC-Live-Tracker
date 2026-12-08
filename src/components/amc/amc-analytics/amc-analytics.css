@@ -826,3 +826,10 @@
     box-shadow: 0 1px 0 var(--pl-color-border), 0 4px 8px -6px rgba(0, 0, 0, 0.25);
   }
 }
+
+/* Pin / unpin toggle for the floating controls: sits at the right end of the
+   first control row. Hidden on a phone, where the rows never float. */
+.aa .is-pin { margin-left: auto; }
+@media (max-width: 700px) {
+  .aa .is-pin { display: none; }
+}
