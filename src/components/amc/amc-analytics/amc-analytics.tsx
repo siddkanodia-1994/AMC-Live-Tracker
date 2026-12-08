@@ -5,6 +5,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import useSWR from "swr";
 import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
 import { flowGapStartDate } from "@/lib/aum/flow-estimate";
+import { lastDayOfReportMonth } from "@/lib/aum/report-period";
+import type { AmcLiveAum } from "@/lib/aum/types";
 import dynamic from "next/dynamic";
 import { IBM_Plex_Sans, IBM_Plex_Sans_Condensed } from "next/font/google";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -199,6 +201,13 @@ function TabPrice({ entry, price, date }: { entry: AmcStockCorrelationEntry | un
       {chg && <span className={`pl-tab-chg pl-tab-chg--${chg.tone}`}>{chg.text}</span>}
     </span>
   );
+}
+
+/** Where the toggle's flow for this AMC came from, for the Today's AUM chip. */
+function flowSourceLabel(amc: AmcLiveAum): string {
+  if (amc.gapFlowSource === "score" && amc.gapFlowScoreTo) return `Incl. flow to ${formatIsoDay(amc.gapFlowScoreTo)} (SCORE)`;
+  if (amc.gapFlowSource === "manual") return "Incl. Est. Flow (manual)";
+  return "Incl. Est. Flow";
 }
 
 function formatIsoDay(iso: string): string {
@@ -449,7 +458,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                   <span className="aa-chip-val">₹{Math.round(liveAumShownCr ?? live.liveAumCr).toLocaleString("en-IN")} Cr</span>
                   <span className="aa-chip-note">
                     {istStamp(liveAum?.computedAt)}
-                    {flowOn ? " · Incl. Est. Flow" : ""}
+                    {flowOn ? ` · ${flowSourceLabel(live!)}` : ""}
                   </span>
                 </span>
               )}
@@ -539,7 +548,11 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                       days){lastDate ? `, data to ${lastDate}` : ""}. Before 1 Jan 2026, AUM is modelled from month-end anchors.
                       Muhurat before 2026 and DR test sessions are left out.
                       {flowOn && liveAum
-                        ? ` Incl. Est. Flow is on: each day from ${formatIsoDay(flowGapStartDate(liveAum.reportPeriod))} carries this AMC's estimated ${liveAum.reportPeriod} net flow, so a window moves by its share of those days.`
+                        ? ` Incl. Est. Flow is on: each day from ${formatIsoDay(flowGapStartDate(liveAum.reportPeriod))} carries this AMC's ${
+                            live?.gapFlowSource === "score" && live.gapFlowScoreTo
+                              ? `SCORE equity net flow (${formatIsoDay(lastDayOfReportMonth(liveAum.reportPeriod))} to ${formatIsoDay(live.gapFlowScoreTo)})`
+                              : `estimated ${liveAum.reportPeriod} net flow`
+                          }, so a window moves by its share of those days.`
                         : ""}
                     </p>
                   </>

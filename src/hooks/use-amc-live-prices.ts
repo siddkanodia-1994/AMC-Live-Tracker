@@ -57,7 +57,10 @@ export function useLiveCorrelationEntries(
     const rawPoints: Map<string, LivePoint> = livePointsBySlug(prices, liveAum);
     const flowBySlug = new Map<string, number>();
     if (includeFlowEstimate && liveAum) {
-      for (const a of liveAum.amcs) if (a.netFlowCr !== null && a.flowAdjustedLiveAumCr !== null) flowBySlug.set(a.slug, a.netFlowCr);
+      for (const a of liveAum.amcs) {
+        const flow = a.gapFlowCr ?? a.netFlowCr;
+        if (flow !== null && a.flowAdjustedLiveAumCr !== null) flowBySlug.set(a.slug, flow);
+      }
     }
     const reportPeriod = liveAum?.reportPeriod;
     const points = new Map<string, LivePoint>();

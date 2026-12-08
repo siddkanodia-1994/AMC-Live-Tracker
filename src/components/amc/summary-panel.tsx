@@ -920,8 +920,9 @@ function useFlowAdjustmentBySlug(): Map<string, FlowAdjustment> | undefined {
     if (!includeFlowEstimate || !liveAumData) return undefined;
     const map = new Map<string, FlowAdjustment>();
     for (const amc of liveAumData.amcs) {
-      if (amc.netFlowCr !== null) {
-        map.set(amc.slug, { netFlowCr: amc.netFlowCr, reportPeriod: liveAumData.reportPeriod });
+      const flow = amc.gapFlowCr ?? amc.netFlowCr;
+      if (flow !== null) {
+        map.set(amc.slug, { netFlowCr: flow, reportPeriod: liveAumData.reportPeriod });
       }
     }
     return map;

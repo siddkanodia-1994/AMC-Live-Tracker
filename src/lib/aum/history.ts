@@ -12,6 +12,7 @@ import {
 import { addDaysToDateString, getIstDateString } from "../utils/date";
 import { firstDayOfNextMonth, lastDayOfReportMonth } from "./report-period";
 import { getEtfDailyAumByAmcIds, getGoldSilverAumOnOrBefore } from "../etf/average-aum";
+import { getScoreGapFlows } from "./score-flows";
 
 /**
  * Adds each AMC's combined Gold+Silver daily AUM (where it exists) onto
@@ -112,14 +113,14 @@ export interface FlowAdjustmentContext {
  * Everything flowAdjustmentForDate needs for "the current report period",
  * built once per request and threaded into getAverageAumForRange wherever a
  * window's own end date can reach into the still-open gap. A fresh
- * getEffectiveNetFlowForPeriod query (calculated net flow with any
- * amc_listed_stock manual overrides applied), independent of whatever
+ * getGapFlowForPeriod query (SCORE's flow for the 8 AMCs it covers, else
+ * the manual override, else the calculated estimate), independent of whatever
  * single netFlows map a caller may already hold -- kept this way so
  * getRolling90DayAverages/getOverviewAdjustments don't have to restructure
  * their own already-parallel Promise.all just to share one.
  */
 export async function getFlowAdjustmentContext(reportPeriod: string): Promise<FlowAdjustmentContext> {
-  const netFlows = await getEffectiveNetFlowForPeriod(reportPeriod);
+  const netFlows = await getGapFlowForPeriod(reportPeriod);
   return {
     reportPeriod,
     netFlowCrByAmcId: new Map([...netFlows].map(([amcId, nf]) => [amcId, nf.netFlowCr])),
@@ -822,6 +823,47 @@ export async function getEffectiveNetFlowForPeriod(reportPeriod: string): Promis
       netFlowPct: base.priorPeriodReportedAumCr !== 0 ? netFlowOverrideCr / base.priorPeriodReportedAumCr : null,
       netFlowIsManual: true,
     });
+  }
+  return map;
+}
+
+export type GapFlowSource = "score" | "manual" | "estimate";
+
+export interface GapFlow {
+  netFlowCr: number;
+  source: GapFlowSource;
+  // The SCORE window the flow covers (source "score" only), e.g.
+  // 2026-10-31 -> 2026-11-30, or -> 2026-11-15 for a partial month.
+  scoreFrom: string | null;
+  scoreTo: string | null;
+}
+
+/**
+ * The flow the "Incl. Est. Flow" toggle adds for the still-open gap, per
+ * AMC. For the 8 AMCs SCORE covers, SCORE's own equity net flow for the
+ * month after the report period wins (partial up to its latest snapshot
+ * until the month-end one lands); otherwise the manual override, otherwise
+ * this app's calculated estimate (getEffectiveNetFlowForPeriod). The single
+ * source for every toggle consumer -- the Overview's own "Est. Net Flow"
+ * column keeps showing the report period's figure from
+ * getEffectiveNetFlowForPeriod.
+ */
+export async function getGapFlowForPeriod(reportPeriod: string): Promise<Map<number, GapFlow>> {
+  const [effective, score, amcRows] = await Promise.all([
+    getEffectiveNetFlowForPeriod(reportPeriod),
+    getScoreGapFlows(reportPeriod),
+    db.select({ id: amcs.id, overviewName: amcs.overviewName }).from(amcs),
+  ]);
+  const map = new Map<number, GapFlow>();
+  for (const [amcId, nf] of effective) {
+    map.set(amcId, { netFlowCr: nf.netFlowCr, source: nf.netFlowIsManual ? "manual" : "estimate", scoreFrom: null, scoreTo: null });
+  }
+  if (score) {
+    for (const a of amcRows) {
+      const v = score.netFlowCrByOverviewName.get(a.overviewName);
+      if (v === undefined) continue;
+      map.set(a.id, { netFlowCr: v, source: "score", scoreFrom: score.dateFrom, scoreTo: score.dateTo });
+    }
   }
   return map;
 }

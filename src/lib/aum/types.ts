@@ -154,6 +154,15 @@ export interface AmcLiveAum {
   // netFlowCr itself is null (e.g. a brand-new AMC with no prior period
   // yet) -- liveAumCr is always the fallback.
   flowAdjustedLiveAumCr: number | null;
+  // The flow the "Incl. Est. Flow" toggle adds (flowAdjustedLiveAumCr and
+  // every flow-adjusted average): SCORE's equity net flow for the month
+  // after the report period for the 8 AMCs it covers, else the manual
+  // override, else netFlowCr (see getGapFlowForPeriod). gapFlowScoreTo is
+  // the SCORE snapshot it runs to (a month-end, or e.g. the 15th while that
+  // month is still partial). Optional/absent outside live mode.
+  gapFlowCr?: number | null;
+  gapFlowSource?: "score" | "manual" | "estimate" | null;
+  gapFlowScoreTo?: string | null;
 }
 
 // Overview table-only benchmark row (Nifty 50 / Nifty 500) -- computed

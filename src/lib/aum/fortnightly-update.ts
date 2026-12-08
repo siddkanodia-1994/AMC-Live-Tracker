@@ -16,7 +16,7 @@ import {
 } from "./series-math";
 import { computeRangeCutoffDate, filterByCutoff, rangeLabel } from "./date-range";
 import { computeMonthlyGrowthRows, computeSummaryViewData, type FlowAdjustment, type MonthlyGrowthRow, type QuarterRow } from "./summary-view";
-import { getAmcAumHistory, getAmcListedStockPriceHistoryForIsins, getEffectiveNetFlowForPeriod, type AmcStockPricePoint } from "./history";
+import { getAmcAumHistory, getAmcListedStockPriceHistoryForIsins, getGapFlowForPeriod, type AmcStockPricePoint } from "./history";
 import { flowGapStartDate } from "./flow-estimate";
 import { getAmcScoreForOverviewName, type AmcScoreCard } from "./amc-score";
 import { getFiscalYearAndQuarter } from "./report-period";
@@ -671,7 +671,7 @@ export async function getFortnightlySheet(
   if (includeFlowEstimate) {
     const currentReportPeriod = await getCurrentReportPeriod();
     if (currentReportPeriod) {
-      const netFlows = await getEffectiveNetFlowForPeriod(currentReportPeriod);
+      const netFlows = await getGapFlowForPeriod(currentReportPeriod);
       const netFlow = netFlows.get(amcId);
       if (netFlow) flowAdjustment = { netFlowCr: netFlow.netFlowCr, reportPeriod: currentReportPeriod };
     }
