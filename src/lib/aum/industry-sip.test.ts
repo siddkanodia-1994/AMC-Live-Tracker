@@ -132,6 +132,14 @@ describe("buildMonthlyFlowSeries", () => {
     expect(s.find((x) => x.key === "2023-02")!.yoyPct).toBeCloseTo(-50 / 11 - 1);
   });
 
+  it("draws bulk flows as net flows minus SIP, on the same N-month average", () => {
+    const s = buildMonthlyFlowSeries(pts, "equityBulkFlowsCr", 3);
+    // Every month is (10 + i) − (100 + i) = −90, except 2023-02 (−50 − 113 = −163).
+    expect(s.find((x) => x.key === "2022-06")!.value).toBeCloseTo(-90);
+    expect(s.find((x) => x.key === "2023-03")!.value).toBeCloseTo((-90 - 163 - 90) / 3);
+    expect(s.every((x) => x.yoyPct === null)).toBe(true); // a negative base never gets a YoY %
+  });
+
   it("needs every month of the window", () => {
     const gap = pts.filter((p) => p.monthEndDate.slice(0, 7) !== "2023-06");
     const s = buildMonthlyFlowSeries(gap, "sipContributionsCr", 3);

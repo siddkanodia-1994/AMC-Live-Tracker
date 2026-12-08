@@ -10,9 +10,11 @@ import type { MonthlyFlowPoint } from "@/lib/aum/industry-flows";
 import {
   buildIndustrySipLedger,
   buildMonthlyFlowSeries,
+  type MonthlyFlowMetric,
   clampAvgMonths,
   DEFAULT_AVG_MONTHS,
   DEFAULT_NET_FLOW_AVG_MONTHS,
+  DEFAULT_BULK_FLOW_AVG_MONTHS,
   MAX_AVG_MONTHS,
   meanSdPopulation,
   MIN_AVG_MONTHS,
@@ -163,6 +165,29 @@ const OVERLAY_TICK: Record<SipOverlayKey, (v: number) => string> = {
 const signed = (r: number) => `${r >= 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}`;
 // The SIP chart and the AMC charts share one cursor in Monthly view (same months, same order).
 const SYNC_ID = "industry-sip-compare";
+// The monthly flow charts on the trend's Chart dropdown.
+type FlowKey = "sip" | "netflow" | "bulk";
+const FLOW_NAME: Record<FlowKey, string> = { sip: "SIP", netflow: "Net flow", bulk: "Bulk flow" };
+const FLOW_TITLE: Record<FlowKey, string> = {
+  sip: "Industry SIP",
+  netflow: "Industry equity net flows",
+  bulk: "Industry equity bulk flows",
+};
+const FLOW_BAND: Record<FlowKey, string> = {
+  sip: "Industry SIP contributions",
+  netflow: "Industry equity net flows",
+  bulk: "Industry equity bulk flows (net flows − SIP)",
+};
+const FLOW_METRIC: Record<FlowKey, MonthlyFlowMetric> = {
+  sip: "sipContributionsCr",
+  netflow: "equityNetFlowsCr",
+  bulk: "equityBulkFlowsCr",
+};
+const FLOW_DEFAULT_MONTHS: Record<FlowKey, number> = {
+  sip: DEFAULT_AVG_MONTHS,
+  netflow: DEFAULT_NET_FLOW_AVG_MONTHS,
+  bulk: DEFAULT_BULK_FLOW_AVG_MONTHS,
+};
 // AUM YoY on: the AUM YoY chart and the AMC lines share one cursor by date.
 const AUM_SYNC_ID = "industry-sip-aum-yoy";
 const AUM_COLOR = "#0e7490";
@@ -271,7 +296,7 @@ function OverlayChart({
   avgDays: number;
   /** AUM YoY on: the N of the line's own average, or null when it's each day's value. */
   lineAvgDays: number | null;
-  /** The monthly trend's flow: "SIP" or "Net flow". */
+  /** The monthly trend's flow: "SIP", "Net flow" or "Bulk flow". */
   flowName: string;
   /** Monthly trend: the N of its N-month average; the line's month averages are put on the same N months. */
   avgMonths: number;
@@ -717,30 +742,28 @@ function TrendPanel({
   // What the trend chart draws (2026-12-07, the user's dropdown): industry SIP,
   // or the selected AMC's daily AUM on an N-day average (Avg days is typed).
   // Net flows added 2026-12-08 (the user's call): industry equity net flows, drawn like the SIP.
-  const [basis, setBasis] = useState<"sip" | "aum" | "netflow">("sip");
+  // Bulk flows added 2026-12-08 (the user's call): equity net flows − SIP, drawn
+  // exactly like net flows (YoY % blank where the year-earlier average isn't positive).
+  const [basis, setBasis] = useState<"sip" | "aum" | FlowKey>("sip");
   const aumOn = basis === "aum" && amc !== null;
-  const netOn = basis === "netflow";
-  const flowName = netOn ? "Net flow" : "SIP";
-  const flowTitle = netOn ? "Industry equity net flows" : "Industry SIP";
+  const flowKey: FlowKey = basis === "aum" ? "sip" : basis;
+  const flowName = FLOW_NAME[flowKey];
+  const flowTitle = FLOW_TITLE[flowKey];
   // The monthly charts average whole months: Avg months, typed, each chart its
-  // own box (2026-12-08, the user's call: SIP opens on 1, net flows on 3).
-  const [monthsText, setMonthsText] = useState<Record<"sip" | "netflow", string>>({
+  // own box (2026-12-08, the user's call: SIP opens on 1, net and bulk flows on 3).
+  const [monthsText, setMonthsText] = useState<Record<FlowKey, string>>({
     sip: String(DEFAULT_AVG_MONTHS),
     netflow: String(DEFAULT_NET_FLOW_AVG_MONTHS),
+    bulk: String(DEFAULT_BULK_FLOW_AVG_MONTHS),
   });
-  const flowKey = netOn ? "netflow" : "sip";
   const avgMonthsText = monthsText[flowKey];
   const setAvgMonthsText = (v: string) => setMonthsText((t) => ({ ...t, [flowKey]: v }));
   const avgMonths = useMemo(
     () =>
       clampAvgMonths(
-        avgMonthsText.trim() === "" || Number(avgMonthsText) === 0
-          ? netOn
-            ? DEFAULT_NET_FLOW_AVG_MONTHS
-            : DEFAULT_AVG_MONTHS
-          : Number(avgMonthsText)
+        avgMonthsText.trim() === "" || Number(avgMonthsText) === 0 ? FLOW_DEFAULT_MONTHS[flowKey] : Number(avgMonthsText)
       ),
-    [avgMonthsText, netOn]
+    [avgMonthsText, flowKey]
   );
   const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
   // An empty or zero box (mid-typing) keeps the default rather than jumping to a 1-day window.
@@ -752,10 +775,7 @@ function TrendPanel({
   // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
   const [gpeOn, setGpeOn] = useState(true);
   const { data: valuation, error: valuationError } = useAmcValuation(amc && (shown.pe || gpeOn) ? amc.slug : null);
-  const full = useMemo(
-    () => buildMonthlyFlowSeries(points, netOn ? "equityNetFlowsCr" : "sipContributionsCr", avgMonths),
-    [points, netOn, avgMonths]
-  );
+  const full = useMemo(() => buildMonthlyFlowSeries(points, FLOW_METRIC[flowKey], avgMonths), [points, flowKey, avgMonths]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
   const { series, capped } = useMemo(() => {
     // A From date keeps its month onward (monthly data: 15 Jun 2024 keeps June).
@@ -917,7 +937,7 @@ function TrendPanel({
           </>
         ) : (
           <>
-            {netOn ? "Industry equity net flows" : "Industry SIP contributions"} · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
+            {FLOW_BAND[flowKey]} · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
             <span className="pl-band-unit">
               ₹ Cr · AMFI{avgMonths > 1 ? ` · ${avgMonths}-month average` : ""} · data to {monthLabel(latest)}
             </span>
@@ -930,7 +950,7 @@ function TrendPanel({
             Chart
             <select
               value={basis}
-              onChange={(e) => setBasis(e.target.value as "sip" | "aum" | "netflow")}
+              onChange={(e) => setBasis(e.target.value as "sip" | "aum" | FlowKey)}
               aria-label="What the trend chart shows"
             >
               <option value="sip">Industry SIP growth</option>
@@ -938,6 +958,7 @@ function TrendPanel({
                 {amc ? amc.name : "AMC"} AUM YoY growth
               </option>
               <option value="netflow">Industry net flows growth</option>
+              <option value="bulk">Bulk flows</option>
             </select>
           </label>
           {!aumOn && (
@@ -1358,6 +1379,9 @@ export function IndustrySipView({
         Industry net flows growth draws AMFI&apos;s monthly net inflow into equity-oriented schemes the same way as SIP. On both monthly
         charts, Avg months averages the last N months and compares them with the same N months a year earlier (SIP opens on 1, net flows on
         3); the PE and Ratio month averages are put on the same N months. A month whose year-earlier average isn&apos;t positive has no YoY.
+        Bulk flows are equity net flows minus SIP contributions (AMFI&apos;s SIP total, which also holds some non-equity SIPs; the same
+        figure as the Summary tab&apos;s Bulk Flows), drawn like net flows on a 3-month average by default. They are negative in many
+        months, and those months&apos; year-later YoY is left blank.
       </p>
     </div>
   );

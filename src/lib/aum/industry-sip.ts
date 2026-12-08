@@ -214,14 +214,17 @@ export function buildIndustrySipSeries(points: readonly Pick<MonthlyFlowPoint, "
   });
 }
 
-// ── Monthly flow trend on an N-month average (Industry SIP / equity net flows) ──
+// ── Monthly flow trend on an N-month average (Industry SIP / equity net / bulk flows) ──
 
-export type MonthlyFlowMetric = "sipContributionsCr" | "equityNetFlowsCr";
+/** Bulk flows = equity net flows − SIP, worked out here (as the API does) so callers only need the two stored flows. */
+export type MonthlyFlowMetric = "sipContributionsCr" | "equityNetFlowsCr" | "equityBulkFlowsCr";
 export const MIN_AVG_MONTHS = 1;
 export const MAX_AVG_MONTHS = 12;
 export const DEFAULT_AVG_MONTHS = 1;
 /** Net flows swing month to month: their chart opens on a 3-month average. */
 export const DEFAULT_NET_FLOW_AVG_MONTHS = 3;
+/** Bulk flows swing even more (and often go negative): also opens on 3 months. */
+export const DEFAULT_BULK_FLOW_AVG_MONTHS = 3;
 
 export function clampAvgMonths(n: number): number {
   if (!Number.isFinite(n)) return DEFAULT_AVG_MONTHS;
@@ -263,7 +266,9 @@ export function buildMonthlyFlowSeries(
   metric: MonthlyFlowMetric,
   avgMonths: number
 ): IndustrySipSeriesPoint[] {
-  const byKey = new Map(points.map((p) => [monthKey(p.monthEndDate), p[metric]]));
+  const valueOf = (p: (typeof points)[number]) =>
+    metric === "equityBulkFlowsCr" ? p.equityNetFlowsCr - p.sipContributionsCr : p[metric];
+  const byKey = new Map(points.map((p) => [monthKey(p.monthEndDate), valueOf(p)]));
   const avg = rollMonthlyAverages(byKey, clampAvgMonths(avgMonths));
   return [...avg.keys()].sort().map((key) => {
     const value = avg.get(key)!;
