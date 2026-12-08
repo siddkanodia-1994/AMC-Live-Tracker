@@ -4,7 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import { buildAumDaily } from "./aumModel";
 import type { AumRow, Dataset } from "./data";
 import { BUILTIN_VIEW, parseView, type SavedView } from "./view";
-import { DEFAULT_SD, DEFAULT_VALUATION, parseSd, parseValuation, type SavedValuation, type SdLevels } from "./valuation";
+import { parseStoredFlows, type IndustryFlows } from "./industryFlows";
+import { DEFAULT_SD, DEFAULT_VALUATION, DEFAULT_WEIGHTS, parseSd, parseValuation, parseWeightsDefault, type SavedValuation, type SdLevels, type WeightsDefault } from "./valuation";
 import { DEFAULT_MARKET_SHARE, parseMarketShare, type SavedMarketShare } from "./marketShare";
 import { DEFAULT_FORECAST, parseForecast, type SavedForecast } from "./forecast";
 
@@ -164,6 +165,27 @@ export async function loadSdDefault(): Promise<SdLevels> {
   const sb = createClient(url, key, { auth: { persistSession: false } });
   const { data } = await sb.from("app_settings").select("value").eq("key", "valuation.sd_default").maybeSingle();
   return parseSd(data?.value) ?? DEFAULT_SD;
+}
+
+/** Shared default weights (Ratio / Best fit / PE / Mcap-Sales) for RTAs without their own. */
+export async function loadWeightsDefault(): Promise<WeightsDefault> {
+  const url = process.env.RTA_SUPABASE_URL;
+  const key = readKey();
+  if (!url || !key) return DEFAULT_WEIGHTS;
+  const sb = createClient(url, key, { auth: { persistSession: false } });
+  const { data } = await sb.from("app_settings").select("value").eq("key", "valuation.weights_default").maybeSingle();
+  return parseWeightsDefault(data?.value) ?? DEFAULT_WEIGHTS;
+}
+
+/** AMFI industry monthly flows (SIP / net / bulk) as his daily cron stored them from our /api/industry-monthly-flows
+ *  (port: read from his app_settings, like everything else here, so both sites show the same months). */
+export async function loadIndustryFlows(): Promise<IndustryFlows> {
+  const url = process.env.RTA_SUPABASE_URL;
+  const key = readKey();
+  if (!url || !key) return { points: [], syncedAt: null };
+  const sb = createClient(url, key, { auth: { persistSession: false } });
+  const { data } = await sb.from("app_settings").select("value").eq("key", "industry_monthly_flows").maybeSingle();
+  return parseStoredFlows(data?.value);
 }
 
 export async function loadMarketShare(): Promise<SavedMarketShare> {

@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47 (components/RtaAnalytics.tsx). Changes, all marked
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 04a3646 (components/RtaAnalytics.tsx). Changes, all marked
 // "port:": imports point at src/lib/rta; Saves post to /api/rta/*; the shell takes AMC Analytics' group
 // row (AUM | SCORE | RTA), font variables and a reload callback (in place of router.refresh()). In every
 // ported .tsx, a JSX text line's leading space after an element is written {" "} (Next 16 drops it otherwise).
@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BASES, BASIS_LABEL, BASIS_UNIT, joined, type Basis, type Dataset } from "@/lib/rta/data";
 import { computeFit, type FitSettings } from "@/lib/rta/fit";
 import { describeView, sameView, type CompanyKey, type DashboardView, type SavedView, type Section } from "@/lib/rta/view";
-import type { SavedValuation, SdLevels, ValuationConfig } from "@/lib/rta/valuation";
+import type { SavedValuation, SdLevels, ValuationConfig, WeightsDefault } from "@/lib/rta/valuation";
 import type { SavedMarketShare } from "@/lib/rta/marketShare";
 import type { SavedForecast } from "@/lib/rta/forecast";
 import { projectYears } from "@/lib/rta/projection";
@@ -26,6 +26,8 @@ import type { AmcAaum, AmcAumRow } from "@/lib/rta/load";
 import Ratio from "./sections/Ratio";
 import Regression from "./sections/Regression";
 import Valuation from "./sections/Valuation";
+import IndustrySip from "./sections/IndustrySip";
+import type { IndustryFlows } from "@/lib/rta/industryFlows";
 import { FitBar } from "./ui";
 import DebtRate from "./DebtRate";
 import { useLive } from "@/lib/rta/useLive";
@@ -39,6 +41,15 @@ const NAV: { key: Section; label: string; icon: React.ReactNode; grey?: boolean 
       <>
         <rect x="3" y="4" width="18" height="16" />
         <path d="M3 9h18M3 14h18M9 4v16" />
+      </>
+    ),
+  },
+  {
+    key: "sip",
+    label: "Industry SIP",
+    icon: (
+      <>
+        <path d="M4 20h16M6 16v-3M10 16V9M14 16v-5M18 16V6" />
       </>
     ),
   },
@@ -114,6 +125,7 @@ const NAV: { key: Section; label: string; icon: React.ReactNode; grey?: boolean 
 
 const TITLES: Record<Section, string> = {
   summary: "AUM Summary",
+  sip: "Industry SIP",
   predictor: "AUM Predictor",
   share: "Market Share",
   yields: "Yields",
@@ -144,6 +156,8 @@ export default function RtaAnalytics({
   aaum,
   sotp,
   sdDefault,
+  weightsDefault,
+  flows,
   groups,
   shellClass = "",
   onReload,
@@ -152,8 +166,10 @@ export default function RtaAnalytics({
   groups?: React.ReactNode;
   shellClass?: string;
   onReload?: () => void;
+  flows: IndustryFlows;
   sotp: KfinSotp | null;
   sdDefault: SdLevels;
+  weightsDefault: WeightsDefault;
   datasets: Dataset[];
   defaultView: SavedView;
   valuations: Record<string, SavedValuation>;
@@ -178,6 +194,9 @@ export default function RtaAnalytics({
   // Shared default SD levels (RTAs without their own follow it): saved copy + working copy
   const [sdDefSaved, setSdDefSaved] = useState<SdLevels>(sdDefault);
   const [sdDef, setSdDef] = useState<SdLevels>(sdDefault);
+  // Shared default weights (Ratio / Best fit / PE / Mcap-Sales), same pattern
+  const [wDefSaved, setWDefSaved] = useState<WeightsDefault>(weightsDefault);
+  const [wDef, setWDef] = useState<WeightsDefault>(weightsDefault);
   const [msSaved, setMsSaved] = useState<SavedMarketShare>(marketShare);
   const [consol, setConsol] = useState(false); // Market Share only: CAMS + KFintech side by side
   const showConsol = consol && section === "share";
@@ -379,6 +398,7 @@ export default function RtaAnalytics({
               />
             )}
 
+            {section === "sip" && <IndustrySip flows={flows} ds={ds} all={all} ma={s.ma} aumOnly={s.aumOnly} basisUnit={BASIS_UNIT[basis]} />}
             {section === "summary" && <AumSummary aum={ds.aum} asOf={ds.asOf} debtRate={ds.debtRate} isLive={isLive} />}
             {section === "ratio" && fit && <Ratio fit={fit} s={s} ticker={ds.company.ticker} basisUnit={BASIS_UNIT[basis]} priceNote={priceNote} />}
             {section === "regression" && fit && <Regression fit={fit} s={s} ticker={ds.company.ticker} modelledN={modelledN} priceNote={priceNote} />}
@@ -404,6 +424,13 @@ export default function RtaAnalytics({
                 sdDef={sdDef}
                 sdDefSaved={sdDefSaved}
                 setSdDef={setSdDef}
+                wDef={wDef}
+                wDefSaved={wDefSaved}
+                setWDef={setWDef}
+                onWDefSaved={(w) => {
+                  setWDefSaved(w);
+                  setWDef(w);
+                }}
                 onSdDefSaved={(l) => {
                   setSdDefSaved(l);
                   setSdDef(l);

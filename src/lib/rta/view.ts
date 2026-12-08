@@ -4,7 +4,7 @@ import { BASES, type Basis } from "./data";
 import { CORR_MODES, DEFAULT_FIT, type FitSettings } from "./fit";
 import { RANGES } from "./stats";
 
-export const SECTIONS = ["summary", "predictor", "share", "yields", "ratio", "regression", "valuation", "quarters", "amcs", "notes"] as const;
+export const SECTIONS = ["summary", "sip", "predictor", "share", "yields", "ratio", "regression", "valuation", "quarters", "amcs", "notes"] as const;
 export const COMPANIES = ["CAMS", "KFINTECH"] as const;
 export type CompanyKey = (typeof COMPANIES)[number];
 export type Section = (typeof SECTIONS)[number];

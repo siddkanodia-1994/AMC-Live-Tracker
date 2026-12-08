@@ -17,6 +17,8 @@ import {
 
 export interface FitSettings {
   range: Range;
+  /** Custom start (YYYY-MM-DD); overrides range. Valuation Model only. */
+  from?: string | null;
   ma: number;
   aumOnly: boolean;
   /** How the correlation tiles measure co-movement. The fair-value line is always fitted on levels. */
@@ -95,7 +97,7 @@ export function computeFit(all: Joined[], s: FitSettings): Fit | null {
   const aumMaAll = movingAvg(all.map((r) => r.aum), s.ma);
   const priceMaAll = movingAvg(all.map((r) => r.price), s.ma);
   const last = all[all.length - 1].d;
-  const start = rangeStart(last, s.range);
+  const start = s.from ?? rangeStart(last, s.range);
 
   const base: { d: string; price: number; priceMa: number; aumMa: number; ratioPrice: number }[] = [];
   all.forEach((r, i) => {
