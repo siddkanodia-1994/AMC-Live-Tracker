@@ -17,6 +17,7 @@ import {
 import { computeRangeCutoffDate, filterByCutoff, rangeLabel } from "./date-range";
 import { computeMonthlyGrowthRows, computeSummaryViewData, type FlowAdjustment, type MonthlyGrowthRow, type QuarterRow } from "./summary-view";
 import { getAmcAumHistory, getAmcListedStockPriceHistoryForIsins, getEffectiveNetFlowForPeriod, type AmcStockPricePoint } from "./history";
+import { flowGapStartDate } from "./flow-estimate";
 import { getAmcScoreForOverviewName, type AmcScoreCard } from "./amc-score";
 import { getFiscalYearAndQuarter } from "./report-period";
 import { getIstDateString } from "../utils/date";
@@ -578,6 +579,10 @@ export interface FortnightlySheet {
   cmpIsLive: boolean;
   qaaum: QuarterRow[];
   mtmMonthly: MonthlyGrowthRow[];
+  // true when the Incl. Est. Flow estimate was requested AND reaches at
+  // least one QAAUM/monthly row (the as-of date is inside the gap) -- the
+  // tab, its Excel and its PDF then label those two cards.
+  flowEstimateIncluded?: boolean;
   ratio: RatioSection | null;
   sipAmcLabels: SipPeriodLabels;
   sipAmcLatestFy: number;
@@ -654,8 +659,8 @@ export async function getFortnightlySheet(
   );
 
   // Reuses the exact same mechanism already wired into the Overview table
-  // and the Summary tab (flowAdjustmentForDate, gated on each row's own end
-  // date) -- no special-casing for an older/frozen snapshot's own asOfDate:
+  // and the Summary tab (applyFlowToPoints: each gap day carries the net
+  // flow, so a row moves by its gap-day share) -- no special-casing for an older/frozen snapshot's own asOfDate:
   // today's current report period/net flow is the only figure that's ever
   // existed (there's no historical "what was current on that date" to look
   // up instead), and the per-row date gate already correctly limits this to
@@ -715,6 +720,7 @@ export async function getFortnightlySheet(
     cmpIsLive,
     qaaum,
     mtmMonthly,
+    flowEstimateIncluded: flowAdjustment !== undefined && asOfDate >= flowGapStartDate(flowAdjustment.reportPeriod),
     ratio,
     sipAmcLabels: getSipAmcPeriodLabels(sipAmcLatestFy, sipAmcLatestQuarter),
     sipAmcLatestFy,

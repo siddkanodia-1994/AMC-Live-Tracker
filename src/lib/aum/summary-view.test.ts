@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AumHistoryPoint } from "./history";
-import { computeMonthlyGrowthRows } from "./summary-view";
+import { averageOrExitAum, computeMonthlyGrowthRows } from "./summary-view";
 
 // One point per calendar day from `from` to `to`, valued by `valueFor`.
 function dailyPoints(from: string, to: string, valueFor: (date: string) => number): AumHistoryPoint[] {
@@ -76,5 +76,20 @@ describe("computeMonthlyGrowthRows", () => {
     // Report period 2026-08 -> the gap opens 1 Oct 2026.
     const rows = computeMonthlyGrowthRows(history, "average", "2026-11-04", { netFlowCr: 50, reportPeriod: "2026-08" });
     expect(rows.map((r) => r.valCr)).toEqual([1270, 1260, 1200, 1102.5, 1090]);
+  });
+});
+
+describe("flow estimate proration", () => {
+  it("moves a window that straddles the gap by its gap-day share only", () => {
+    const pts = [
+      { date: "2026-11-27", liveAumCr: 100, reportedAumCr: null, reportPeriod: "" },
+      { date: "2026-11-30", liveAumCr: 100, reportedAumCr: null, reportPeriod: "" },
+      { date: "2026-12-01", liveAumCr: 100, reportedAumCr: null, reportPeriod: "" },
+      { date: "2026-12-02", liveAumCr: 100, reportedAumCr: null, reportPeriod: "" },
+    ];
+    const flow = { netFlowCr: 40, reportPeriod: "2026-10" };
+    expect(averageOrExitAum(pts, "2026-11-27", "2026-12-02", "average", flow)).toBe(120);
+    expect(averageOrExitAum(pts, "2026-11-27", "2026-12-02", "exit", flow)).toBe(140);
+    expect(averageOrExitAum(pts, "2026-11-27", "2026-11-30", "average", flow)).toBe(100);
   });
 });

@@ -6,6 +6,7 @@ import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Too
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
+import { FlowTag } from "./header-stat";
 import { useLiveAum } from "@/hooks/use-live-aum";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { subtractMonths } from "@/lib/aum/date-range";
@@ -1050,6 +1051,11 @@ export function SummaryPanel({
           <div className="overflow-hidden rounded-lg border bg-card">
             <div className="flex items-center border-b p-3">
               <span className="rounded-md border px-2 py-1 text-xs text-muted-foreground">AMC AUM Summary</span>
+              {flowAdjustmentBySlug?.has(amcSlug) && (
+                <span className="ml-2">
+                  <FlowTag />
+                </span>
+              )}
             </div>
             <Table className="table-fixed">
               <colgroup>

@@ -159,7 +159,7 @@ export function buildFortnightlyExportSections(sheet: FortnightlySheet): ExportS
   };
 
   const qaaum: ExportSection = {
-    title: "MTM Growth - Equity QAAUM",
+    title: `MTM Growth - Equity QAAUM${sheet.flowEstimateIncluded ? " (Incl. Est. Flow)" : ""}`,
     key: "mtm-growth-qaaum",
     rows: [
       ["Period", "Val (Cr)", "QoQ", "YoY"],
@@ -168,7 +168,7 @@ export function buildFortnightlyExportSections(sheet: FortnightlySheet): ExportS
   };
 
   const mtmMonthly: ExportSection = {
-    title: "MTM Growth - Equity Monthly Average",
+    title: `MTM Growth - Equity Monthly Average${sheet.flowEstimateIncluded ? " (Incl. Est. Flow)" : ""}`,
     key: "mtm-growth-monthly",
     rows: [
       ["Period", "Val (Cr)", "MoM", "YoY"],
@@ -621,7 +621,7 @@ export function buildFortnightlySheetExcel(workbook: Workbook, sheet: Fortnightl
   writeScenarioRow(ws, row, "FY26 Upside %", v.fy26UpsidePct, (col, val) => writePct(ws, row, col, val));
   row += 2;
 
-  writeBanner(ws, row, "MTM Growth - Equity QAAUM", 4);
+  writeBanner(ws, row, `MTM Growth - Equity QAAUM${sheet.flowEstimateIncluded ? " (Incl. Est. Flow)" : ""}`, 4);
   row++;
   writeHeaderRow(ws, row, ["Period", "Val (Cr)", "QoQ", "YoY"]);
   row++;
@@ -634,7 +634,7 @@ export function buildFortnightlySheetExcel(workbook: Workbook, sheet: Fortnightl
   }
   row++;
 
-  writeBanner(ws, row, "MTM Growth - Equity Monthly Average", 4);
+  writeBanner(ws, row, `MTM Growth - Equity Monthly Average${sheet.flowEstimateIncluded ? " (Incl. Est. Flow)" : ""}`, 4);
   row++;
   writeHeaderRow(ws, row, ["Period", "Val (Cr)", "MoM", "YoY"]);
   row++;

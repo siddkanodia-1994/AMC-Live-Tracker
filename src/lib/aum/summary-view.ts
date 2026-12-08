@@ -1,5 +1,6 @@
 import { subtractMonths } from "./date-range";
-import { flowAdjustmentForDate, type AumHistoryPoint } from "./history";
+import { applyFlowToPoints } from "./flow-estimate";
+import type { AumHistoryPoint } from "./history";
 import {
   getFiscalQuarterBounds,
   getFiscalYearAndQuarter,
@@ -104,12 +105,10 @@ export interface FlowAdjustment {
 // Mean (mode="average") or last-point (mode="exit") liveAumCr over
 // [startDate, endDate] inclusive -- the one primitive every block below
 // composes from. null if zero points fall in range. `flowAdjustment`, when
-// given, adds a single flat flowAdjustmentForDate add-on gated on THIS
-// CALL'S OWN endDate -- not a per-day proration, so it only ever affects
-// whichever row's own window reaches into the still-open gap (every
-// closed/historical row's endDate is a fixed past date that can never
-// qualify, by construction, so no caller needs to special-case "only the
-// current row").
+// given, adds the net-flow estimate to every point inside the still-open gap
+// (applyFlowToPoints) before averaging -- so an average is moved by its
+// gap-day share only, and an exit (last point) by the full amount once it's
+// in the gap. Closed/historical windows end before the gap and never move.
 export function averageOrExitAum(
   points: AumHistoryPoint[],
   startDate: string,
@@ -117,12 +116,10 @@ export function averageOrExitAum(
   mode: AumMode,
   flowAdjustment?: FlowAdjustment
 ): number | null {
-  const sub = points.filter((p) => p.date >= startDate && p.date <= endDate);
-  if (sub.length === 0) return null;
-  const base = mode === "exit" ? sub[sub.length - 1].liveAumCr : sub.reduce((sum, p) => sum + p.liveAumCr, 0) / sub.length;
-  if (!flowAdjustment) return base;
-  const adjustment = flowAdjustmentForDate(endDate, flowAdjustment.netFlowCr, flowAdjustment.reportPeriod);
-  return adjustment === null ? base : base + adjustment;
+  const raw = points.filter((p) => p.date >= startDate && p.date <= endDate);
+  if (raw.length === 0) return null;
+  const sub = flowAdjustment ? applyFlowToPoints(raw, flowAdjustment.netFlowCr, flowAdjustment.reportPeriod) : raw;
+  return mode === "exit" ? sub[sub.length - 1].liveAumCr : sub.reduce((sum, p) => sum + p.liveAumCr, 0) / sub.length;
 }
 
 export function pctChange(current: number | null, base: number | null): number | null {
@@ -161,14 +158,15 @@ export function getTradingDayWindow(
   if (startIdx < 0 || endIdx <= 0 || endIdx > eligible.length) {
     return { valueCr: null, windowStart: null, windowEnd: null };
   }
-  const window = eligible.slice(startIdx, endIdx);
+  const rawWindow = eligible.slice(startIdx, endIdx);
+  const window = flowAdjustment
+    ? applyFlowToPoints(rawWindow, flowAdjustment.netFlowCr, flowAdjustment.reportPeriod)
+    : rawWindow;
   const windowEnd = window[window.length - 1].date;
-  const base =
+  const value =
     mode === "exit"
       ? window[window.length - 1].liveAumCr
       : window.reduce((sum, p) => sum + p.liveAumCr, 0) / window.length;
-  const adjustment = flowAdjustment ? flowAdjustmentForDate(windowEnd, flowAdjustment.netFlowCr, flowAdjustment.reportPeriod) : null;
-  const value = adjustment === null ? base : base + adjustment;
   return { valueCr: value, windowStart: window[0].date, windowEnd };
 }
 

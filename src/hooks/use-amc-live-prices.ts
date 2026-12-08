@@ -5,6 +5,7 @@ import { isMarketOpen } from "@/lib/utils/market-hours";
 import { livePointsBySlug, withLivePoint, type AmcLivePricesResponse, type LivePoint } from "@/lib/amc-stock/live-point";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import type { LiveAumSnapshot } from "@/lib/aum/types";
+import { applyFlowToPoints } from "@/lib/aum/flow-estimate";
 
 async function fetcher(url: string): Promise<AmcLivePricesResponse> {
   const res = await fetch(url);
@@ -38,15 +39,41 @@ export function useAmcLivePrices() {
   });
 }
 
-/** Entries with today's live price and AUM laid over their histories, plus each AMC's live point. */
-export function useLiveCorrelationEntries(entries: AmcStockCorrelationEntry[] | undefined, liveAum: LiveAumSnapshot | undefined) {
+/**
+ * Entries with today's live price and AUM laid over their histories, plus each AMC's live point.
+ * With `includeFlowEstimate` (the header's Incl. Est. Flow toggle), each AMC's
+ * current-period net-flow estimate is added to every AUM point inside the
+ * still-open gap, the live point included -- so every AUM-derived figure
+ * (summary tables, predictor, ratio, regression, valuation, score) follows
+ * the toggle, each moving by its own gap-day share.
+ */
+export function useLiveCorrelationEntries(
+  entries: AmcStockCorrelationEntry[] | undefined,
+  liveAum: LiveAumSnapshot | undefined,
+  includeFlowEstimate = false
+) {
   const { data: prices } = useAmcLivePrices();
   return useMemo(() => {
-    const points: Map<string, LivePoint> = livePointsBySlug(prices, liveAum);
+    const rawPoints: Map<string, LivePoint> = livePointsBySlug(prices, liveAum);
+    const flowBySlug = new Map<string, number>();
+    if (includeFlowEstimate && liveAum) {
+      for (const a of liveAum.amcs) if (a.netFlowCr !== null && a.flowAdjustedLiveAumCr !== null) flowBySlug.set(a.slug, a.netFlowCr);
+    }
+    const reportPeriod = liveAum?.reportPeriod;
+    const points = new Map<string, LivePoint>();
+    for (const [slug, p] of rawPoints) {
+      const flow = flowBySlug.get(slug);
+      points.set(slug, flow !== undefined && p.liveAumCr !== null ? { ...p, liveAumCr: p.liveAumCr + flow } : p);
+    }
     return {
       prices,
       points,
-      entries: entries?.map((e) => withLivePoint(e, points.get(e.slug))),
+      entries: entries?.map((e) => {
+        const withLive = withLivePoint(e, rawPoints.get(e.slug));
+        const flow = flowBySlug.get(e.slug);
+        if (flow === undefined || !reportPeriod) return withLive;
+        return { ...withLive, aumHistory: applyFlowToPoints(withLive.aumHistory, flow, reportPeriod) };
+      }),
     };
-  }, [entries, prices, liveAum]);
+  }, [entries, prices, liveAum, includeFlowEstimate]);
 }
