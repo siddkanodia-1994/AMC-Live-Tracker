@@ -12,7 +12,7 @@ function lastDayOfMonth(yearMonth: string): string {
   return `${yearMonth}-${String(lastDay).padStart(2, "0")}`;
 }
 
-// Feeds the Summary tab's "Industry Flows" panel -- a single new month at a
+// Feeds AMC Analytics' Industry SIP charts (SIP, net and bulk flows) -- a single new month at a
 // time (month, SIP cr, Net Flow cr); Bulk Flows is always netFlow - sip, so
 // there's nothing to enter for it, just a live preview before submit.
 export function MonthlyFlowForm({ secret }: { secret: string }) {
