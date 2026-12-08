@@ -27,7 +27,7 @@ import { RangeFromButton } from "@/components/amc/range-from-button";
 import { formatPct, formatPriceInr, formatShortDateWithYear } from "@/lib/utils/format";
 import { formatLedgerInr, formatLedgerPct } from "@/lib/aum/period-ledger";
 import { computeValuationBlock } from "@/lib/valuation/valuation-block";
-import { DEFAULT_TARGET_FY, fyLabel, manualForTargetYear, targetYearOptions, type EstimateKind } from "@/lib/valuation/target-year";
+import { DEFAULT_TARGET_FY, estimateFor, fyLabel, manualForTargetYear, targetYearOptions, type EstimateKind } from "@/lib/valuation/target-year";
 import { getFiscalYearAndQuarter } from "@/lib/aum/report-period";
 import { getIstDateString } from "@/lib/utils/date";
 import type { AmcAnalyticsField, AmcAnalyticsInputs, AmcAnalyticsManual } from "@/lib/aum/amc-analytics-inputs";
@@ -236,6 +236,54 @@ export function AumPredictorSection({
           Outside the fitted range (₹{formatLedgerInr(line.driverMin)}–₹{formatLedgerInr(line.driverMax)} Cr): the line is extrapolated here.
         </p>
       )}
+    </Panel>
+  );
+}
+
+// ── PAT estimates: one row of PAT cells, FY26A to the Valuation target year ──
+// The same stored figures the Valuation Model, the Fortnightly tab and the
+// weekly report read (FY26–FY28 on the Fortnightly row, later years in
+// amc_valuation_estimate); saveValuationEstimate puts each year where it lives.
+export function PatEstimatesSection({ slug, inputs }: { slug: string; inputs: AmcAnalyticsInputs | undefined }) {
+  const { data: targetFyData } = useValuationTargetFy();
+  const sheet = inputs && inputs.slug === slug ? inputs : undefined;
+  const targetFy = targetFyData?.fiscalYear ?? DEFAULT_TARGET_FY;
+  const years = Array.from({ length: Math.max(targetFy, 2028) - 2026 + 1 }, (_, i) => 2026 + i);
+  return (
+    <Panel title="PAT estimates" unit="₹ Cr · saves for everyone · feeds the Valuation Model and the weekly report">
+      <table className="aa-kv aa-pat">
+        <thead>
+          <tr>
+            <th scope="col" />
+            {years.map((fy) => (
+              <th key={fy} scope="col">
+                {fyLabel(fy)}
+                {fy === 2026 ? "A" : "E"}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">PAT</th>
+            {years.map((fy) => (
+              <td key={fy}>
+                {sheet ? (
+                  <SavedNumberInput
+                    value={estimateFor(sheet.manual, sheet.estimates, "pat", fy)}
+                    onSave={(v) => saveValuationEstimate(sheet.amcId, fy, "pat", v)}
+                    ariaLabel={`PAT ${fyLabel(fy)}`}
+                    decimals={0}
+                    grouped
+                  />
+                ) : (
+                  "—"
+                )}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
     </Panel>
   );
 }
