@@ -923,6 +923,7 @@ function TrendPanel({
   }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months, avgMonths]);
   const overlayKeys = COMPARE_KEYS;
   const stickyTop = useSiteHeaderHeight();
+  const [pinned, setPinned] = usePinnedControls();
 
   return (
     <section className="pl-panel is-trend" aria-label="Industry SIP trend">
@@ -943,7 +944,7 @@ function TrendPanel({
           </>
         )}
       </div>
-      <div className="is-sticky" style={{ top: stickyTop }}>
+      <div className={pinned ? "is-sticky" : undefined} style={pinned ? { top: stickyTop } : undefined}>
         <div className="is-ctrl">
           <label className="is-basis">
             Chart
@@ -1009,6 +1010,20 @@ function TrendPanel({
           {capped && range !== "all" && longerThanDataNote(range, allWindow) && (
             <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
           )}
+          <span className="is-seg is-pin">
+            <button
+              type="button"
+              aria-pressed={pinned}
+              onClick={() => setPinned(!pinned)}
+              title={
+                pinned
+                  ? "The controls stay on screen while you scroll. Click to let them scroll away and give the charts the full screen."
+                  : "The controls scroll away with the page. Click to keep them on screen while you scroll."
+              }
+            >
+              {pinned ? "Unpin controls" : "Pin controls"}
+            </button>
+          </span>
         </div>
         <div className="is-ctrl">
           <span>Compare {amc ? amc.name : ""}</span>
@@ -1255,6 +1270,32 @@ function useSiteHeaderHeight(): number {
     return () => ro.disconnect();
   }, []);
   return h;
+}
+
+// Whether the trend's controls float while the charts scroll. Pinned by
+// default; the choice is remembered in this browser so someone who prefers
+// the charts full-height doesn't have to unpin on every visit.
+const PIN_STORAGE_KEY = "industry-sip-controls-pinned";
+
+function usePinnedControls(): [boolean, (v: boolean) => void] {
+  const [pinned, setPinnedState] = useState(true);
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- mount-time localStorage read, kept out of the initializer so SSR/first paint match
+      if (localStorage.getItem(PIN_STORAGE_KEY) === "false") setPinnedState(false);
+    } catch {
+      // localStorage unavailable: stay pinned.
+    }
+  }, []);
+  const setPinned = (v: boolean) => {
+    setPinnedState(v);
+    try {
+      localStorage.setItem(PIN_STORAGE_KEY, String(v));
+    } catch {
+      // Not persisted; the toggle still works for this visit.
+    }
+  };
+  return [pinned, setPinned];
 }
 
 function Block({ title, step, rows, cur = true }: { title: string; step: string | null; rows: IndustrySipRow[]; cur?: boolean }) {
