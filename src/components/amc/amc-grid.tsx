@@ -484,16 +484,35 @@ export function AmcGrid({
     };
   }, [data, lastQuarterEndLiveAumCr]);
 
-  // Display-only: the "vs quarter-end"/"vs yesterday" badges above stay
-  // anchored to the pure MTM series (there's no flow-adjusted equivalent of
-  // that persisted history to compare against) -- only the headline number
-  // itself switches when the toggle is on. Falls back to liveAumCr per-AMC
-  // for any AMC with no prior period yet (see flowAdjustedLiveAumCr in
-  // types.ts), same pattern as industryTotals' own per-AMC fallbacks above.
+  // Display-only. Falls back to liveAumCr per-AMC for any AMC with no prior
+  // period yet (see flowAdjustedLiveAumCr in types.ts), same pattern as
+  // industryTotals' own per-AMC fallbacks above.
   const totalFlowAdjustedLiveAumCr = useMemo(() => {
     if (!data) return null;
     return data.amcs.reduce((sum, a) => sum + (a.flowAdjustedLiveAumCr ?? a.liveAumCr), 0);
   }, [data]);
+
+  // The header badges follow the toggle too, so a headline and its own %
+  // never disagree: with Incl. Est. Flow on, "vs quarter-end" compares the
+  // flow-included Live AUM against the (pure, persisted) quarter-end figure,
+  // and the 90d badge compares the flow-included 90d average against the
+  // previous 90 days (which end before the gap, so carry no estimate).
+  const headerBadges = useMemo(() => {
+    if (!data || !industryTotals) return null;
+    const live = includeFlowEstimate && totalFlowAdjustedLiveAumCr !== null ? totalFlowAdjustedLiveAumCr : data.totalLiveAumCr;
+    const liveDeltaCr = lastQuarterEndLiveAumCr !== null ? live - lastQuarterEndLiveAumCr : null;
+    const liveDeltaPct =
+      liveDeltaCr !== null && lastQuarterEndLiveAumCr !== null && lastQuarterEndLiveAumCr !== 0 ? liveDeltaCr / lastQuarterEndLiveAumCr : null;
+    const cur90 = includeFlowEstimate ? industryTotals.total90dAvgAumCrFlowAdjusted : industryTotals.total90dAvgAumCr;
+    const prev90 = industryTotals.totalPrev90dAvgAumCr;
+    return {
+      liveDeltaCr,
+      liveDeltaPct,
+      avgDeltaCr90d: cur90 - prev90,
+      avgDeltaPct90d: prev90 !== 0 ? cur90 / prev90 - 1 : 0,
+      cur90,
+    };
+  }, [data, industryTotals, includeFlowEstimate, totalFlowAdjustedLiveAumCr, lastQuarterEndLiveAumCr]);
 
   if (error && !data) {
     return (
@@ -617,8 +636,8 @@ export function AmcGrid({
               )
             }
             badge={
-              !liveBlendPending && industryTotals.liveDeltaCr !== null && industryTotals.liveDeltaPct !== null ? (
-                <AumDeltaBadge deltaCr={industryTotals.liveDeltaCr} deltaPct={industryTotals.liveDeltaPct} />
+              !liveBlendPending && headerBadges && headerBadges.liveDeltaCr !== null && headerBadges.liveDeltaPct !== null ? (
+                <AumDeltaBadge deltaCr={headerBadges.liveDeltaCr} deltaPct={headerBadges.liveDeltaPct} />
               ) : undefined
             }
             detail={
@@ -652,19 +671,17 @@ export function AmcGrid({
                     )}
               </span>
             }
-            // Delta badge stays anchored to the pure MTM series either way --
-            // there's no flow-adjusted equivalent of the prior-90-day
-            // comparison baseline, same precedent as the Live AUM stat.
+            // Delta badge follows the toggle (see headerBadges).
             badge={
-              data.asOfDate ? undefined : (
+              data.asOfDate || !headerBadges ? undefined : (
                 <AumDeltaBadge
-                  deltaCr={industryTotals.avgDeltaCr90d}
+                  deltaCr={headerBadges.avgDeltaCr90d}
                   deltaPct={
                     showGoldSilver && industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr !== 0
-                      ? (industryTotals.total90dAvgAumCr + etfIndustryTotalCr) /
+                      ? (headerBadges.cur90 + etfIndustryTotalCr) /
                           (industryTotals.totalPrev90dAvgAumCr + etfIndustryTotalCr) -
                         1
-                      : industryTotals.avgDeltaPct90d
+                      : headerBadges.avgDeltaPct90d
                   }
                 />
               )

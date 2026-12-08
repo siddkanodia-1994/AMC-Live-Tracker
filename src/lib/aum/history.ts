@@ -10,7 +10,7 @@ import {
   liveAumDailySnapshot,
 } from "../db/schema";
 import { addDaysToDateString, getIstDateString } from "../utils/date";
-import { firstDayOfNextMonth, lastDayOfReportMonth, nextReportPeriod } from "./report-period";
+import { firstDayOfNextMonth, lastDayOfReportMonth } from "./report-period";
 import { getEtfDailyAumByAmcIds, getGoldSilverAumOnOrBefore } from "../etf/average-aum";
 
 /**
@@ -97,28 +97,11 @@ export async function getReportedAumForPeriod(reportPeriod: string): Promise<Map
   return map;
 }
 
-// Whether `dateStr` falls in the "extra lag" window this estimate exists to
-// patch, and if so, the flat amount to add -- the SAME amount every
-// qualifying day, never scaled by how far into the gap it is. That window
-// opens a full calendar month after the current report period's own
-// month-end, not the day right after it: e.g. current report period =
-// August -> September is a normal, fully-expected "still using last
-// month's holdings" month (no adjustment at all, regardless of the
-// toggle), and the gap only opens on October 1 -- because by October 1 a
-// whole month (September) has fully closed in reality without its own
-// file having arrived yet, which is specifically the ~15-20 day lag this
-// patches. That boundary is deliberately the exact same date
-// reclaimForwardGap() will later recompute from once the awaited file
-// lands (firstDayOfNextMonth of the NEW period), so the patch covers
-// precisely the days that eventually get overwritten with real data and
-// require no separate "turn it off" step. This is the one place the
-// formula is written; compute-live-aum.ts's point-in-time estimate and
-// getAverageAumForRange below both call it, so neither can drift out of
-// sync with the other.
-export function flowAdjustmentForDate(dateStr: string, netFlowCr: number, reportPeriod: string): number | null {
-  const gapStartDate = firstDayOfNextMonth(nextReportPeriod(reportPeriod));
-  return dateStr < gapStartDate ? null : netFlowCr;
-}
+// The gap-boundary formula and its prorated forms live in ./flow-estimate
+// (no DB imports, so client components can share them); re-exported here
+// for existing server-side callers.
+export { applyFlowToPoints, flowAdjustmentForDate, flowGapStartDate, proratedFlowAdjustment } from "./flow-estimate";
+import { flowGapStartDate, proratedFlowAdjustment } from "./flow-estimate";
 
 export interface FlowAdjustmentContext {
   reportPeriod: string;
@@ -145,10 +128,9 @@ export async function getFlowAdjustmentContext(reportPeriod: string): Promise<Fl
 
 export interface AverageAumRange {
   avgLiveAumCr: number;
-  // avgLiveAumCr plus a single flat flowAdjustmentForDate add-on, gated on
-  // whether THIS WINDOW'S OWN endDate reaches into the still-open gap --
-  // not a per-day proration, so a longer window doesn't dilute it and a
-  // window that ends before the gap opens gets no adjustment at all. null
+  // avgLiveAumCr plus the net-flow estimate prorated by the share of this
+  // window's days that fall in the still-open gap (proratedFlowAdjustment)
+  // -- a window wholly before the gap gets no adjustment at all. null
   // only when this AMC has no net-flow estimate at all yet (e.g. a
   // brand-new AMC with no prior period) -- callers fall back to
   // avgLiveAumCr, same convention as AmcLiveAum.flowAdjustedLiveAumCr.
@@ -164,8 +146,8 @@ export interface AverageAumRange {
  * with its own hardcoded window, and what the Overview table's Avg AUM
  * date-range picker calls directly for a custom window. A single SQL
  * AVG()/COUNT() aggregate regardless of whether a FlowAdjustmentContext is
- * passed -- the flow adjustment is a flat, once-per-window add-on (not a
- * per-day proration), so it never needs raw per-day rows to compute.
+ * passed -- the flow adjustment is prorated by the window's own gap-day
+ * count (proratedFlowAdjustment), which the same aggregate also returns.
  */
 export async function getAverageAumForRange(
   startDate: string,
@@ -173,11 +155,13 @@ export async function getAverageAumForRange(
   flowCtx?: FlowAdjustmentContext,
   blendGoldSilverAmcIds?: number[]
 ): Promise<Map<number, AverageAumRange>> {
+  const gapStart = flowCtx ? flowGapStartDate(flowCtx.reportPeriod) : endDate;
   const rows = await db
     .select({
       amcId: liveAumDailySnapshot.amcId,
       avgLiveAumCr: sql<number>`avg(${liveAumDailySnapshot.liveAumCr})::float`,
       daysCount: sql<number>`count(*)::int`,
+      gapDaysCount: sql<number>`(count(*) filter (where ${liveAumDailySnapshot.snapshotDate} >= ${gapStart}))::int`,
     })
     .from(liveAumDailySnapshot)
     .where(
@@ -194,7 +178,7 @@ export async function getAverageAumForRange(
     let avgFlowAdjustedLiveAumCr: number | null = null;
     const netFlowCr = flowCtx?.netFlowCrByAmcId.get(r.amcId);
     if (netFlowCr !== undefined) {
-      const adjustment = flowAdjustmentForDate(endDate, netFlowCr, flowCtx!.reportPeriod);
+      const adjustment = proratedFlowAdjustment(netFlowCr, r.gapDaysCount, r.daysCount);
       avgFlowAdjustedLiveAumCr = adjustment === null ? r.avgLiveAumCr : r.avgLiveAumCr + adjustment;
     }
     map.set(r.amcId, { avgLiveAumCr: r.avgLiveAumCr, avgFlowAdjustedLiveAumCr, daysCount: r.daysCount });
@@ -221,7 +205,9 @@ export async function getAverageAumForRange(
 
     const sums = new Map<number, number>();
     const counts = new Map<number, number>();
+    const gapCounts = new Map<number, number>();
     for (const r of rawRows) {
+      if (r.snapshotDate >= gapStart) gapCounts.set(r.amcId, (gapCounts.get(r.amcId) ?? 0) + 1);
       const extra = getGoldSilverAumOnOrBefore(goldSilverByAmcId.get(r.amcId), r.snapshotDate);
       const blended = Number(r.liveAumCr) + extra;
       sums.set(r.amcId, (sums.get(r.amcId) ?? 0) + blended);
@@ -235,7 +221,7 @@ export async function getAverageAumForRange(
       let avgFlowAdjustedLiveAumCr: number | null = null;
       const netFlowCr = flowCtx?.netFlowCrByAmcId.get(amcId);
       if (netFlowCr !== undefined) {
-        const adjustment = flowAdjustmentForDate(endDate, netFlowCr, flowCtx!.reportPeriod);
+        const adjustment = proratedFlowAdjustment(netFlowCr, gapCounts.get(amcId) ?? 0, count);
         avgFlowAdjustedLiveAumCr = adjustment === null ? avgLiveAumCr : avgLiveAumCr + adjustment;
       }
       map.set(amcId, { avgLiveAumCr, avgFlowAdjustedLiveAumCr, daysCount: existing.daysCount });

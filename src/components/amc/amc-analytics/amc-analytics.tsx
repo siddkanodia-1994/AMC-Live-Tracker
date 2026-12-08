@@ -3,6 +3,8 @@
 import "./amc-analytics.css";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import useSWR from "swr";
+import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
+import { flowGapStartDate } from "@/lib/aum/flow-estimate";
 import dynamic from "next/dynamic";
 import { IBM_Plex_Sans, IBM_Plex_Sans_Condensed } from "next/font/google";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -199,6 +201,11 @@ function TabPrice({ entry, price, date }: { entry: AmcStockCorrelationEntry | un
   );
 }
 
+function formatIsoDay(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const { data, error, isLoading } = useAmcStockCorrelations();
   const blendIds = useActiveGoldSilverBlendAmcIds();
@@ -253,7 +260,15 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const { data: inputs } = useAmcAnalyticsInputs(amcId);
   // Today's live share price (and live AUM) laid over every AMC's history,
   // so all sections' charts, ratios, fits, targets and upsides follow it.
-  const { entries: liveEntries, points: livePoints, prices: livePrices } = useLiveCorrelationEntries(data?.amcs, liveAum);
+  // The header's Incl. Est. Flow toggle: when On, every AUM figure in this
+  // tab (summary tables, Today's AUM, predictor, ratio, regression,
+  // valuation, Industry SIP's AMC lines) includes the net-flow estimate.
+  const { includeFlowEstimate } = useFlowEstimateDisplay();
+  const { entries: liveEntries, points: livePoints, prices: livePrices } = useLiveCorrelationEntries(
+    data?.amcs,
+    liveAum,
+    includeFlowEstimate
+  );
 
   const tabs = useMemo(() => {
     const have = new Set((data?.amcs ?? []).map((a) => a.slug));
@@ -292,6 +307,8 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const cmpIsLive = livePoint !== undefined && Boolean(livePrices?.marketOpen);
   const amcOptions = tabs.map((t) => ({ slug: t.slug, label: COMPANY_BY_SLUG.get(t.slug) ?? t.tab }));
   const live = liveAum?.amcs.find((a) => a.slug === slug);
+  const flowOn = includeFlowEstimate && live?.flowAdjustedLiveAumCr != null;
+  const liveAumShownCr = live ? (flowOn ? live.flowAdjustedLiveAumCr! : live.liveAumCr) : null;
   const tabLabel = tabs.find((t) => t.slug === slug)?.tab ?? "";
   const company = COMPANY_BY_SLUG.get(slug) ?? data?.amcs.find((a) => a.slug === slug)?.overviewName ?? "";
   const aumKind = blended ? "Equity + Gold/Silver AUM" : "Equity AUM";
@@ -429,8 +446,11 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
               {live && (
                 <span className="aa-chip">
                   <span className="aa-chip-key">{tabLabel.toUpperCase()}</span>
-                  <span className="aa-chip-val">₹{Math.round(live.liveAumCr).toLocaleString("en-IN")} Cr</span>
-                  <span className="aa-chip-note">{istStamp(liveAum?.computedAt)}</span>
+                  <span className="aa-chip-val">₹{Math.round(liveAumShownCr ?? live.liveAumCr).toLocaleString("en-IN")} Cr</span>
+                  <span className="aa-chip-note">
+                    {istStamp(liveAum?.computedAt)}
+                    {flowOn ? " · Incl. Est. Flow" : ""}
+                  </span>
                 </span>
               )}
               {cmpInr != null && (
@@ -518,6 +538,9 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                       Every figure is the average daily {aumKindInline} over the window (sum of daily values ÷ trading
                       days){lastDate ? `, data to ${lastDate}` : ""}. Before 1 Jan 2026, AUM is modelled from month-end anchors.
                       Muhurat before 2026 and DR test sessions are left out.
+                      {flowOn && liveAum
+                        ? ` Incl. Est. Flow is on: each day from ${formatIsoDay(flowGapStartDate(liveAum.reportPeriod))} carries this AMC's estimated ${liveAum.reportPeriod} net flow, so a window moves by its share of those days.`
+                        : ""}
                     </p>
                   </>
                 ) : (
@@ -533,7 +556,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                   <LivePredictorSection
                     entry={entry}
                     defaults={data?.defaults}
-                    liveAumCr={live?.liveAumCr ?? null}
+                    liveAumCr={liveAumShownCr}
                     cmpInr={cmpInr}
                     cmpIsLive={cmpIsLive}
                   />

@@ -1174,12 +1174,12 @@ function FortnightlySheetView({
           side directly below Valuation -- pulled, read-only */}
       <div className="grid gap-4 lg:grid-cols-2">
         <MtmGrowthCard
-          title="MTM Growth - Equity QAAUM"
+          title={`MTM Growth - Equity QAAUM${sheet.flowEstimateIncluded ? " (Incl. Est. Flow)" : ""}`}
           stepHeader="QoQ"
           rows={sheet.qaaum.map((row) => ({ ...row, stepPct: row.qoqPct }))}
         />
         <MtmGrowthCard
-          title="MTM Growth - Equity Monthly Average"
+          title={`MTM Growth - Equity Monthly Average${sheet.flowEstimateIncluded ? " (Incl. Est. Flow)" : ""}`}
           stepHeader="MoM"
           rows={sheet.mtmMonthly.map((row) => ({ ...row, stepPct: row.momPct }))}
         />
