@@ -1367,7 +1367,7 @@ export function IndustrySipView({
       <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} amc={amc} />
       <LedgerPanel points={points} />
       <p className="aa-note">
-        Monthly SIP contributions across all mutual funds, as published by AMFI (the same figures as the Summary tab&apos;s Industry Flows).
+        Monthly SIP contributions across all mutual funds, as published by AMFI.
         Quarters and years are sums of their months; YoY bands are the mean and ±1 / ±2 SD of the YoY % over the range shown. Compare stacks
         the selected AMC&apos;s own lines underneath, each in its own units with its Mean ±1 / ±2 SD over the same range: the Ratio as the
         Ratio tab draws it (their toolbar&apos;s Moving avg and AUM-only avg), and the PE chart&apos;s TTM PE. Corr and R² use month
@@ -1379,8 +1379,7 @@ export function IndustrySipView({
         Industry net flows growth draws AMFI&apos;s monthly net inflow into equity-oriented schemes the same way as SIP. On both monthly
         charts, Avg months averages the last N months and compares them with the same N months a year earlier (SIP opens on 1, net flows on
         3); the PE and Ratio month averages are put on the same N months. A month whose year-earlier average isn&apos;t positive has no YoY.
-        Bulk flows are equity net flows minus SIP contributions (AMFI&apos;s SIP total, which also holds some non-equity SIPs; the same
-        figure as the Summary tab&apos;s Bulk Flows), drawn like net flows on a 3-month average by default. They are negative in many
+        Bulk flows are equity net flows minus SIP contributions (AMFI&apos;s SIP total, which also holds some non-equity SIPs), drawn like net flows on a 3-month average by default. They are negative in many
         months, and those months&apos; year-later YoY is left blank.
       </p>
     </div>
