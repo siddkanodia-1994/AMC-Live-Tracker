@@ -29,7 +29,32 @@ const NSE_TRADING_HOLIDAYS_BY_YEAR: Record<number, readonly string[]> = {
     "2026-11-24", // Prakash Gurpurb Sri Guru Nanak Dev
     "2026-12-25", // Christmas
   ],
+  // PROVISIONAL: taken from calendarlabs.com/nse-market-holidays-2027 on
+  // 8 Dec 2026, before NSE published its 2027 circular. Weekday closures
+  // only; Mahashivratri (Sat 6 Mar), Maharashtra Day (Sat 1 May),
+  // Independence Day (Sun 15 Aug), Ganesh Chaturthi (Sat 4 Sep), Gandhi
+  // Jayanti (Sat 2 Oct), Dussehra (Sun 10 Oct), Guru Nanak Jayanti (Sun 14
+  // Nov) and Christmas (Sat 25 Dec) fall on weekends. Lunar dates (Eid,
+  // Holi, Muharram) can shift by a day: pocketful.in has Muharram on Wed 16
+  // Jun. Re-check against NSE's circular, then drop 2027 from
+  // PROVISIONAL_HOLIDAY_YEARS.
+  2027: [
+    "2027-01-26", // Republic Day
+    "2027-03-10", // Id-ul-Fitr (Ramzan Id)
+    "2027-03-22", // Holi
+    "2027-03-26", // Good Friday
+    "2027-04-14", // Dr. Baba Saheb Ambedkar Jayanti
+    "2027-04-15", // Shri Ram Navami
+    "2027-04-19", // Shri Mahavir Jayanti
+    "2027-05-17", // Bakri Id
+    "2027-06-15", // Muharram
+    "2027-10-29", // Diwali Laxmi Pujan (Muhurat session expected that evening)
+  ],
 };
+
+// Years whose list above came from a third-party site rather than NSE's own
+// circular. The ops probe warns while a year in use is still listed here.
+const PROVISIONAL_HOLIDAY_YEARS: ReadonlySet<number> = new Set([2027]);
 
 // One flat set across all years, since the trading-day lookbacks below walk
 // across year boundaries (e.g. 2 Jan looking back into December).
@@ -38,6 +63,11 @@ const NSE_TRADING_HOLIDAYS = new Set(Object.values(NSE_TRADING_HOLIDAYS_BY_YEAR)
 /** Whether a holiday list has been entered for this calendar year. */
 export function hasNseHolidayCalendar(year: number): boolean {
   return (NSE_TRADING_HOLIDAYS_BY_YEAR[year]?.length ?? 0) > 0;
+}
+
+/** Whether this year's holiday list is still awaiting NSE's official circular. */
+export function isNseHolidayCalendarProvisional(year: number): boolean {
+  return PROVISIONAL_HOLIDAY_YEARS.has(year);
 }
 
 export function toIstDateString(now: Date): string {
