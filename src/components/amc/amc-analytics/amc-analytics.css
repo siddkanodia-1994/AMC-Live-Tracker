@@ -837,3 +837,11 @@
 @media (max-width: 700px) {
   .aa .is-pin { display: none; }
 }
+
+/* SIP / Eq AUM % heat map: typed cells keep the row's shade around the input. */
+.aa .sm-t td.sm-in { padding: 3px 4px; }
+.aa .sm-t .sm-in-box { display: block; border-radius: 3px; }
+.aa .sm-t td.sm-in .vm-in { width: 100%; text-align: right; border-color: #3b78d8; background: transparent; }
+.aa .sm-t thead th .sm-del { margin-left: 4px; padding: 0 4px; border: 1px solid #888; border-radius: 3px; background: #333; color: #fff; font-size: 10px; line-height: 12px; cursor: pointer; }
+.aa .pl-band .sm-add { margin-left: auto; padding: 3px 10px; border: 0; border-radius: 4px; background: #fff; color: var(--pl-color-primary); font-size: 11px; font-weight: 700; cursor: pointer; }
+.aa .sm-t thead th .sm-del:disabled, .aa .pl-band .sm-add:disabled { opacity: 0.5; cursor: default; }

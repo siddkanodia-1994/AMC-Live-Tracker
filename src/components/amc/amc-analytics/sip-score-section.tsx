@@ -12,12 +12,11 @@ import { Pct, SavedNumberInput } from "./sections";
 import { SipMatrix } from "./sip-matrix";
 
 // SIP & Score: the AMC and industry SIP cards and the AMC Score card, in the
-// ledger look. The figures are the same stored ones the Fortnightly AMC
-// Update tab shows, so an edit here shows there and the other way round.
+// ledger look. The figures are each AMC's latest stored snapshot row.
 
 const MONTH_ABBREV = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-// A wide net around the current pick, as on the Fortnightly tab.
+// A wide net around the current pick.
 function aroundOptions(selected: number): number[] {
   const options: number[] = [];
   for (let v = selected - 10; v <= selected + 5; v++) options.push(v);
@@ -25,7 +24,7 @@ function aroundOptions(selected: number): number[] {
 }
 
 // The industry anchors and estimate switch are shared by all AMCs: refresh
-// every AMC's figures (and the Fortnightly tab's copy) after a change.
+// every AMC's figures after a change.
 async function postJson(url: string, body: unknown) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!res.ok) {

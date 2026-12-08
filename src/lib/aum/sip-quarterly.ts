@@ -4,11 +4,11 @@
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../db/client";
-import { amcFortnightlyUpdate, amcListedStock, amcs, amcSipQuarterly } from "../db/schema";
+import { amcFortnightlyUpdate, amcListedStock, amcs, amcSipQuarterly, appSettings } from "../db/schema";
 import { getFiscalYearAndQuarter } from "./report-period";
 import { getAmcAbbreviation } from "./amc-names";
 import { getIstDateString } from "../utils/date";
-import type { FiscalQuarter } from "./industry-sip";
+import { shiftQuarter, type FiscalQuarter } from "./industry-sip";
 import { isSipSlotField, overlayCardSlots, quarterKey, SIP_SLOT_FIELDS, slotQuarter, type SipColumn, type SipQuarterValue } from "./sip-quarterly-matrix";
 
 const toNum = (v: string | null) => (v === null ? null : Number(v));
@@ -75,6 +75,73 @@ export async function saveSnapshotFieldWithHistory(
       set: { [column]: dbValue, updatedAt: new Date() },
     });
   await db.batch([snapshotWrite, historyWrite]);
+}
+
+const PCT_SLOT_FIELDS = ["sipAmcQtdPct", "sipAmcPrevQPct", "sipAmcPrevQ2Pct", "sipAmcYoyQPct", "sipAmcYoyQ2Pct"] as const;
+
+/**
+ * The heat map's own edit: one AMC's SIP / Eq AUM % for one quarter
+ * (a fraction, 0.094 = 9.4%; null clears it). The table lays the AMC's
+ * latest snapshot row over the stored history, so when this quarter is one
+ * of that row's 5 slots the row's % is written too -- in the same batch --
+ * or the old figure would keep showing.
+ */
+export async function setSipEqAumPct(amcId: number, quarter: FiscalQuarter, value: number | null): Promise<void> {
+  const dbValue = value === null ? null : String(value);
+  const historyWrite = db
+    .insert(amcSipQuarterly)
+    .values({ amcId, fiscalYear: quarter.fy, quarter: quarter.q, sipEqAumPct: dbValue })
+    .onConflictDoUpdate({
+      target: [amcSipQuarterly.amcId, amcSipQuarterly.fiscalYear, amcSipQuarterly.quarter],
+      set: { sipEqAumPct: dbValue, updatedAt: new Date() },
+    });
+  const [row] = await db
+    .select({
+      asOfDate: amcFortnightlyUpdate.asOfDate,
+      sipAmcLatestFy: amcFortnightlyUpdate.sipAmcLatestFy,
+      sipAmcLatestQuarter: amcFortnightlyUpdate.sipAmcLatestQuarter,
+    })
+    .from(amcFortnightlyUpdate)
+    .where(eq(amcFortnightlyUpdate.amcId, amcId))
+    .orderBy(desc(amcFortnightlyUpdate.asOfDate))
+    .limit(1);
+  const slot = row ? PCT_SLOT_FIELDS.findIndex((_, i) => quarterKey(slotQuarter(anchorOf(row), i)) === quarterKey(quarter)) : -1;
+  if (!row || slot < 0) {
+    await historyWrite;
+    return;
+  }
+  const rowWrite = db
+    .update(amcFortnightlyUpdate)
+    .set({ [PCT_SLOT_FIELDS[slot]]: dbValue, updatedAt: new Date() })
+    .where(and(eq(amcFortnightlyUpdate.amcId, amcId), eq(amcFortnightlyUpdate.asOfDate, row.asOfDate)));
+  await db.batch([historyWrite, rowWrite]);
+}
+
+// The SIP / Eq AUM % heat map's newest column, a shared setting ("2027-4"),
+// so a quarter added ahead of results stays for everyone while it's empty.
+// Unset = the table's default (through the latest quarter with data).
+const PCT_LAST_QUARTER_KEY = "sip_eq_aum_last_quarter";
+
+export async function getSipPctLastQuarter(): Promise<FiscalQuarter | null> {
+  const [row] = await db.select().from(appSettings).where(eq(appSettings.key, PCT_LAST_QUARTER_KEY));
+  if (!row) return null;
+  const [fy, q] = row.value.split("-").map(Number);
+  return Number.isInteger(fy) && q >= 1 && q <= 4 ? { fy, q } : null;
+}
+
+export async function setSipPctLastQuarter(quarter: FiscalQuarter): Promise<void> {
+  const value = quarterKey(quarter);
+  await db
+    .insert(appSettings)
+    .values({ key: PCT_LAST_QUARTER_KEY, value })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+}
+
+/** Delete the heat map's newest column: clear that quarter's % for every listed AMC, then end the table a quarter earlier. */
+export async function deleteSipPctQuarter(quarter: FiscalQuarter): Promise<void> {
+  const listed = await db.select({ id: amcListedStock.amcId }).from(amcListedStock);
+  for (const a of listed) await setSipEqAumPct(a.id, quarter, null);
+  await setSipPctLastQuarter(shiftQuarter(quarter, -1));
 }
 
 export interface SipMatrixAmc {
