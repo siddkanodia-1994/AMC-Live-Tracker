@@ -139,7 +139,8 @@ export function AumSummaryLedger({
             <Num w={w} />
           </td>
           <td className="pl-c-chg">{r === 0 ? null : <Badge change={ledgerChange(w0.value, w.value)} />}</td>
-          {kind === "q" && showProj ? (
+          {/* No projected-vs on the current quarter's year-ago row (Q3 FY 2026): that row is for QoQ % only. */}
+          {kind === "q" && showProj && label !== yearAgoQuarterLabel(labels[0]) ? (
             <td className="pl-c-chg">
               <Badge change={ledgerChange(projValue, w.value)} />
             </td>
