@@ -53,11 +53,12 @@ function labelList(labels: { qtd: string; prevQ: string; prevQ2: string; yoyQ: s
   return [labels.qtd, labels.prevQ, labels.prevQ2, labels.yoyQ, labels.yoyQ2];
 }
 
-// SIP / Eq AUM % and SIP share % live in the cross-AMC table below (and
-// the % is still typed on the Fortnightly tab's card).
+// SIP ₹ Cr and SIP / Eq AUM % are typed here, five quarters each; both
+// also land in the cross-AMC table below. SIP share % is computed there.
 function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs; editable: boolean; saveField: SaveField }) {
   const m = sheet.manual;
   const fields = ["sipAmcQtdValCr", "sipAmcPrevQValCr", "sipAmcPrevQ2ValCr", "sipAmcYoyQValCr", "sipAmcYoyQ2ValCr"] as const;
+  const pctFields = ["sipAmcQtdPct", "sipAmcPrevQPct", "sipAmcPrevQ2Pct", "sipAmcYoyQPct", "sipAmcYoyQ2Pct"] as const;
   const values = fields.map((v) => m[v]) as SipFive;
   const growth = computeSipGrowth(values);
   const titles = rowTitles(labelList(sheet.sipAmcLabels));
@@ -104,6 +105,7 @@ function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs;
               <th scope="col">Val (Cr)</th>
               <th scope="col">QoQ %</th>
               <th scope="col">YoY %</th>
+              <th scope="col" title="SIP book as a share of the AMC's equity AUM">SIP / Eq AUM</th>
             </tr>
           </thead>
           <tbody>
@@ -119,6 +121,21 @@ function AmcSipCard({ sheet, editable, saveField }: { sheet: AmcAnalyticsInputs;
                 </td>
                 <td className="ss-chg">{i < 2 ? <Pct change={growth.step[i]} /> : null}</td>
                 <td className="ss-chg">{i < 2 ? <Pct change={growth.yoy[i]} /> : null}</td>
+                <td className={editable ? "ss-in" : undefined}>
+                  {editable ? (
+                    <SavedNumberInput
+                      value={m[pctFields[i]]}
+                      onSave={(x) => saveField(pctFields[i], x)}
+                      ariaLabel={`${titles[i]} SIP / Eq AUM %`}
+                      decimals={2}
+                      scale={100}
+                    />
+                  ) : m[pctFields[i]] === null ? (
+                    "—"
+                  ) : (
+                    `${(m[pctFields[i]]! * 100).toFixed(1)}%`
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -394,7 +411,7 @@ export function SipScoreSection({ slug, inputs }: { slug: string; inputs: AmcAna
         <IndustrySipCard kind="month" sheet={s} editable={editable} saveField={saveField} effective={industryM} thirdRowBases={monthBases} />
       </div>
       <p className="aa-note">
-        Blue cells save straight away, to the same stored figures the Fortnightly AMC Update tab shows. Grey industry figures come from AMFI; type to override, clear to go back. The industry anchors and the estimate switch are shared
+        Blue cells save straight away and are shared by everyone. Grey industry figures come from AMFI; type to override, clear to go back. The industry anchors and the estimate switch are shared
         settings that change every AMC&apos;s cards.
       </p>
       <SipMatrix slug={slug} />

@@ -170,7 +170,7 @@ export function SipMatrix({ slug }: { slug: string }) {
         industry={view.industry}
       />
       <p className="aa-note">
-        SIP ₹ Cr is typed on the SIP card above and SIP / Eq AUM % on the Fortnightly tab&apos;s card (the latest 5 quarters); older quarters were
+        SIP ₹ Cr and SIP / Eq AUM % are typed on the SIP card above (the latest 5 quarters); older quarters were
         filled in once from your sheet. SIP share needs the
         AMC&apos;s SIP ₹ Cr for that quarter, so it&apos;s blank where only the % was entered. YoY compares each AMC&apos;s latest quarter with a figure
         against the same quarter a year earlier, so until an AMC reports the newest quarter it uses the one before (hover a YoY cell to see

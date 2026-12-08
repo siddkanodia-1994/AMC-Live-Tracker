@@ -18,7 +18,6 @@ import { SectoralHoldingsTable } from "./sectoral-holdings-table";
 import { EtfTabContent } from "@/components/etf/etf-tab-content";
 import { StockCorrelationTable } from "./stock-correlation-table";
 import { RegressionPanel } from "./regression-panel";
-import { FortnightlyUpdatePanel } from "./fortnightly-update-panel";
 import { BacktestPage } from "./backtest-page";
 import { StockTab } from "@/components/stock/stock-tab";
 import { DailyDataTable } from "./daily-data-table";
@@ -936,9 +935,6 @@ export function AmcGrid({
               <TabsTrigger value="amc-regression" className="after:bg-[var(--toolbar-accent)]">
                 Regression
               </TabsTrigger>
-              <TabsTrigger value="fortnightly-update" className="after:bg-[var(--toolbar-accent)]">
-                Fortnightly AMC Update
-              </TabsTrigger>
               <TabsTrigger value="aum-growth" className="after:bg-[var(--toolbar-accent)]">
                 Equity AUM Growth
               </TabsTrigger>
@@ -1310,9 +1306,6 @@ export function AmcGrid({
         </TabsContent>
         <TabsContent value="amc-regression" keepMounted>
           <RegressionPanel />
-        </TabsContent>
-        <TabsContent value="fortnightly-update">
-          <FortnightlyUpdatePanel />
         </TabsContent>
         <TabsContent value="aum-growth">
           <AumGrowthTable topN={topN} />
