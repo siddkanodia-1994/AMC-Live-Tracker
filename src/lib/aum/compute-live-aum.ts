@@ -29,6 +29,8 @@ import {
   flowAdjustmentForDate,
   getAverageAumSinceReport,
   getEffectiveNetFlowForPeriod,
+  getGapFlowForPeriod,
+  type GapFlow,
   getPreviousDayIsinPrices,
   getPreviousDayLiveAum,
   getRolling90DayAverages,
@@ -756,10 +758,11 @@ async function runComputation(forceRefresh: boolean): Promise<ComputedLiveAum> {
     ]);
   }
 
-  const [averages, previousDay, netFlows, rolling90] = await Promise.all([
+  const [averages, previousDay, netFlows, gapFlows, rolling90] = await Promise.all([
     getAverageAumSinceReport(reportPeriod).catch(() => new Map()),
     getPreviousDayLiveAum().catch(() => new Map()),
     getEffectiveNetFlowForPeriod(reportPeriod).catch(() => new Map()),
+    getGapFlowForPeriod(reportPeriod).catch(() => new Map<number, GapFlow>()),
     getRolling90DayAverages(reportPeriod).catch(() => null),
   ]);
   if (rolling90) {
@@ -815,7 +818,15 @@ async function runComputation(forceRefresh: boolean): Promise<ComputedLiveAum> {
       amc.netFlowPriorPeriod = netFlow.priorPeriod;
       amc.netFlowPriorPeriodReportedAumCr = netFlow.priorPeriodReportedAumCr;
       amc.netFlowBaselineCr = netFlow.baselineCr;
-      amc.flowAdjustedLiveAumCr = computeFlowAdjustedLiveAum(amc.liveAumCr, netFlow.netFlowCr, reportPeriod);
+    }
+    // The toggle's own flow (SCORE for the 8 AMCs it covers, else the
+    // estimate above) -- see getGapFlowForPeriod.
+    const gapFlow = gapFlows.get(amc.amcId);
+    if (gapFlow) {
+      amc.gapFlowCr = gapFlow.netFlowCr;
+      amc.gapFlowSource = gapFlow.source;
+      amc.gapFlowScoreTo = gapFlow.scoreTo;
+      amc.flowAdjustedLiveAumCr = computeFlowAdjustedLiveAum(amc.liveAumCr, gapFlow.netFlowCr, reportPeriod);
     }
   }
 

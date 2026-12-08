@@ -12,7 +12,7 @@ import { getFiscalYearBounds } from "./report-period";
 // AMC with no entry here simply gets no AMC Score card (see
 // getAmcScoreForOverviewName) -- adding a 9th Fortnightly AMC later just
 // needs one more row here, nothing else breaks.
-const AMC_SCORE_SUPABASE_IDS: Record<string, string> = {
+export const AMC_SCORE_SUPABASE_IDS: Record<string, string> = {
   "HDFC Mutual Fund": "c569d8de-cb98-4828-b5d6-f19fe841636e",
   "Canara Robeco Mutual Fund": "1cddc7b7-958d-473d-bfac-f8d9841192da",
   "Nippon India Mutual Fund": "d4b1f28d-d2a1-4d98-94d5-4e9f6aac4c86",
