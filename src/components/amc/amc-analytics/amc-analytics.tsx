@@ -540,6 +540,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                   <>
                     <AumSummaryLedger
                       model={model}
+                      slug={slug}
                       title={`${company} ${aumKind}`}
                       unitLine={`₹ Cr · daily avg · ${aumKindInline}`}
                       selections={selections}

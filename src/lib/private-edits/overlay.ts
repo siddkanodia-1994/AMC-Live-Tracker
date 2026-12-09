@@ -6,6 +6,7 @@ import type { AmcAnalyticsInputs, AmcAnalyticsNumberField } from "@/lib/aum/amc-
 import type { SipQuarterValue } from "@/lib/aum/sip-quarterly-matrix";
 import type { PeOverrides, PeScenario } from "@/lib/valuation/pe-overrides";
 import { snapshotFieldFor, type EstimateKind } from "@/lib/valuation/target-year";
+import { isManualFy, withManualFyValue, type ManualFyRow } from "@/lib/aum/manual-fy-row";
 
 /** Every key present is an edit (null = the visitor cleared the cell); an absent key = the owner's value. */
 export interface PrivateEdits {
@@ -20,6 +21,10 @@ export interface PrivateEdits {
   targetFy?: number;
   /** amcId → quarter key ("2026-3") → SIP / Eq AUM % (fraction). */
   sipPct: Record<string, Record<string, number | null>>;
+  /** The AUM Summary's manual FY row: fiscal year → slug → AUM (₹ Cr). */
+  manualFy?: Record<string, Record<string, number | null>>;
+  /** The manual FY row's year label (2029 = FY 2029). */
+  manualFyYear?: number;
 }
 
 export const EMPTY_PRIVATE_EDITS: PrivateEdits = { v: 1, inputs: {}, estimates: {}, pe: {}, sipPct: {} };
@@ -40,6 +45,8 @@ export function parsePrivateEdits(raw: string | null): PrivateEdits {
       pe: obj(x.pe),
       sipPct: obj(x.sipPct),
       ...(typeof x.targetFy === "number" && Number.isInteger(x.targetFy) ? { targetFy: x.targetFy } : {}),
+      ...(x.manualFy && typeof x.manualFy === "object" && !Array.isArray(x.manualFy) ? { manualFy: obj(x.manualFy) } : {}),
+      ...(isManualFy(x.manualFyYear) ? { manualFyYear: x.manualFyYear } : {}),
     };
   } catch {
     return EMPTY_PRIVATE_EDITS;
@@ -50,7 +57,15 @@ export function parsePrivateEdits(raw: string | null): PrivateEdits {
 export function countPrivateEdits(e: PrivateEdits): number {
   const nested = (m: Record<string, object>) => Object.values(m).reduce((n, o) => n + Object.keys(o).length, 0);
   const estimates = Object.values(e.estimates).reduce((n, years) => n + Object.values(years).reduce((k, y) => k + Object.keys(y).length, 0), 0);
-  return nested(e.inputs) + estimates + nested(e.pe) + nested(e.sipPct) + (e.targetFy !== undefined ? 1 : 0);
+  return (
+    nested(e.inputs) +
+    estimates +
+    nested(e.pe) +
+    nested(e.sipPct) +
+    nested(e.manualFy ?? {}) +
+    (e.targetFy !== undefined ? 1 : 0) +
+    (e.manualFyYear !== undefined ? 1 : 0)
+  );
 }
 
 // ── Merges ──
@@ -95,6 +110,17 @@ export function overlaySipPct<T extends { amcId: number; quarters: Record<string
   });
 }
 
+export function overlayManualFy(row: ManualFyRow, e: PrivateEdits): ManualFyRow {
+  if (e.manualFyYear === undefined && !e.manualFy) return row;
+  let out: ManualFyRow = { ...row, fiscalYear: e.manualFyYear ?? row.fiscalYear };
+  for (const [fy, bySlug] of Object.entries(e.manualFy ?? {})) {
+    for (const [slug, v] of Object.entries(bySlug)) {
+      if (v === null || (typeof v === "number" && Number.isFinite(v))) out = withManualFyValue(out, Number(fy), slug, v);
+    }
+  }
+  return out;
+}
+
 // ── Edits ──
 
 export function withInput(e: PrivateEdits, amcId: number, field: AmcAnalyticsNumberField, value: number | null): PrivateEdits {
@@ -120,6 +146,16 @@ export function withTargetFy(e: PrivateEdits, fy: number): PrivateEdits {
   return { ...e, targetFy: fy };
 }
 
+export function withManualFy(e: PrivateEdits, fiscalYear: number, slug: string, value: number | null): PrivateEdits {
+  const k = String(fiscalYear);
+  const all = e.manualFy ?? {};
+  return { ...e, manualFy: { ...all, [k]: { ...all[k], [slug]: value } } };
+}
+
+export function withManualFyYear(e: PrivateEdits, fiscalYear: number): PrivateEdits {
+  return { ...e, manualFyYear: fiscalYear };
+}
+
 export function withSipPct(e: PrivateEdits, amcId: number, quarterKey: string, value: number | null): PrivateEdits {
   const k = String(amcId);
   return { ...e, sipPct: { ...e.sipPct, [k]: { ...e.sipPct[k], [quarterKey]: value } } };
@@ -132,7 +168,9 @@ export type PrivateCell =
   | { kind: "estimate"; amcId: number; fy: number; estimate: EstimateKind }
   | { kind: "pe"; slug: string; scenario: PeScenario }
   | { kind: "sipPct"; amcId: number; quarterKey: string }
-  | { kind: "targetFy" };
+  | { kind: "targetFy" }
+  | { kind: "manualFy"; fiscalYear: number; slug: string }
+  | { kind: "manualFyYear" };
 
 function normalise(cell: PrivateCell): PrivateCell {
   if (cell.kind !== "estimate") return cell;
@@ -153,6 +191,10 @@ export function isPrivateCell(e: PrivateEdits, cell: PrivateCell): boolean {
       return has(e.sipPct[String(c.amcId)], c.quarterKey);
     case "targetFy":
       return e.targetFy !== undefined;
+    case "manualFy":
+      return has(e.manualFy?.[String(c.fiscalYear)], c.slug);
+    case "manualFyYear":
+      return e.manualFyYear !== undefined;
   }
 }
 
@@ -192,6 +234,18 @@ export function withoutCell(e: PrivateEdits, cell: PrivateCell): PrivateEdits {
     case "targetFy": {
       const rest = { ...e };
       delete rest.targetFy;
+      return rest;
+    }
+    case "manualFy": {
+      const all = setOrDrop(e.manualFy ?? {}, String(c.fiscalYear), without(e.manualFy?.[String(c.fiscalYear)], c.slug));
+      const rest = { ...e };
+      if (Object.keys(all).length) rest.manualFy = all;
+      else delete rest.manualFy;
+      return rest;
+    }
+    case "manualFyYear": {
+      const rest = { ...e };
+      delete rest.manualFyYear;
       return rest;
     }
   }
