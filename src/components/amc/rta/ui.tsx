@@ -202,7 +202,7 @@ export function FitBar({
   return (
     <div className="aa-fitbar" role="toolbar" aria-label="Ratio and Regression settings" style={{ top: 57 }}>
       {aum && (
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Industry AUM the price is fitted against. Also drives the AUM Predictor, Quarter Predictor and Valuation Model.">
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title="AUM the price is fitted against. Total / Equity = industry AUM (also drives the AUM and Quarter Predictors). AMC-wise = this RTA's own equity AUM, the sum of the AMCs it services (Ratio, Regression, Valuation's Ratio / Best fit and Industry SIP's Ratio only).">
           AUM
           <Toggle label="AUM basis" value={aum.value} onChange={aum.set} options={aum.options} />
         </span>

@@ -1,6 +1,6 @@
 // Merge a live Yahoo Finance quote into the stored dataset so every section recomputes on it.
 // Industry AUM for the live day extends the latest modelled row: excl. debt moves with NIFTY 500,
-// debt core accrues at the debt growth rate (the provisional path, no gap phasing).
+// debt (incl. liquid & overnight) accrues at the debt growth rate (the provisional path, no gap phasing).
 import { extendLive } from "./aumModel";
 import type { Dataset } from "./data";
 import { scaleMultiples } from "./model";

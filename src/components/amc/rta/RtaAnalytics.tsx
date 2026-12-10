@@ -1,11 +1,13 @@
 /* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 04a3646 (components/RtaAnalytics.tsx). Changes, all marked
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 9361553 (components/RtaAnalytics.tsx). Changes, all marked
 // "port:": imports point at src/lib/rta; Saves post to /api/rta/*; the shell takes AMC Analytics' group
 // row (AUM | SCORE | RTA), font variables and a reload callback (in place of router.refresh()). In every
 // ported .tsx, a JSX text line's leading space after an element is written {" "} (Next 16 drops it otherwise).
 import { useEffect, useMemo, useState } from "react";
-import { BASES, BASIS_LABEL, BASIS_UNIT, joined, type Basis, type Dataset } from "@/lib/rta/data";
+import { BASES, BASIS_LABEL, BASIS_UNIT, industryBasis, joined, joinedSeries, type Basis, type Dataset, type ViewBasis } from "@/lib/rta/data";
+import { rtaAmcSeries, type AmcHistory } from "@/lib/rta/amcHistory";
+import AmcAum from "./sections/AmcAum";
 import { computeFit, type FitSettings } from "@/lib/rta/fit";
 import { describeView, sameView, type CompanyKey, type DashboardView, type SavedView, type Section } from "@/lib/rta/view";
 import type { SavedValuation, SdLevels, ValuationConfig, WeightsDefault } from "@/lib/rta/valuation";
@@ -33,6 +35,9 @@ import DebtRate from "./DebtRate";
 import { useLive } from "@/lib/rta/useLive";
 import { withLive } from "@/lib/rta/live";
 
+// Sections where the "AMC-wise" basis (the RTA's own equity AUM) applies; the rest use industry AUM.
+const AMC_BASIS_SECTIONS: Section[] = ["ratio", "regression", "valuation", "sip"];
+
 const NAV: { key: Section; label: string; icon: React.ReactNode; grey?: boolean }[] = [
   {
     key: "summary",
@@ -41,6 +46,16 @@ const NAV: { key: Section; label: string; icon: React.ReactNode; grey?: boolean 
       <>
         <rect x="3" y="4" width="18" height="16" />
         <path d="M3 9h18M3 14h18M9 4v16" />
+      </>
+    ),
+  },
+  {
+    key: "amcaum",
+    label: "AMC-wise AUM",
+    icon: (
+      <>
+        <path d="M4 20V8M9 20V4M14 20v-9M19 20v-5" />
+        <path d="M2 20h20" />
       </>
     ),
   },
@@ -126,6 +141,7 @@ const NAV: { key: Section; label: string; icon: React.ReactNode; grey?: boolean 
 const TITLES: Record<Section, string> = {
   summary: "AUM Summary",
   sip: "Industry SIP",
+  amcaum: "AMC-wise Equity AUM",
   predictor: "AUM Predictor",
   share: "Market Share",
   yields: "Yields",
@@ -158,6 +174,7 @@ export default function RtaAnalytics({
   sdDefault,
   weightsDefault,
   flows,
+  amcHist,
   groups,
   shellClass = "",
   onReload,
@@ -167,6 +184,7 @@ export default function RtaAnalytics({
   shellClass?: string;
   onReload?: () => void;
   flows: IndustryFlows;
+  amcHist: AmcHistory | null;
   sotp: KfinSotp | null;
   sdDefault: SdLevels;
   weightsDefault: WeightsDefault;
@@ -185,7 +203,13 @@ export default function RtaAnalytics({
   // Every visitor starts from the shared default view; Save makes the current view the default for everyone.
   const [saved, setSavedView] = useState<SavedView>(defaultView);
   const [section, setSection] = useState<Section>(defaultView.section);
-  const [basis, setBasis] = useState<Basis>(defaultView.basis);
+  const [basis, setBasisRaw] = useState<ViewBasis>(defaultView.basis);
+  // The industry basis (Total / Equity) the industry-share sections keep while "AMC-wise" is on for the price-vs-AUM ones
+  const [indBasis, setIndBasis] = useState<Basis>(defaultView.basis === "amc" ? "tot" : industryBasis(defaultView.basis));
+  const setBasis = (b: ViewBasis) => {
+    setBasisRaw(b);
+    if (b !== "amc") setIndBasis(industryBasis(b));
+  };
   const [s, setFitS] = useState<FitSettings>(defaultView.fit);
   const [rail, setRail] = useState(false);
   // Valuation Model inputs per RTA: shared saved copy + this screen's working copy (kept across section/RTA switches)
@@ -227,19 +251,28 @@ export default function RtaAnalytics({
     }
   }
 
-  const all = useMemo(() => joined(ds, basis), [ds, basis]);
+  // Industry-share sections use industry AUM; with "AMC-wise" on they keep the last Total / Equity choice.
+  const ib: Basis = basis === "amc" ? indBasis : industryBasis(basis);
+  const all = useMemo(() => joined(ds, ib), [ds, ib]);
+  // This RTA's own equity AUM, AMC-wise (sum of its AMC clients), spliced on industry × share before the tracker's AMC-wise history.
+  const amcSeries = useMemo(() => (amcHist ? rtaAmcSeries(amcHist, company) : null), [amcHist, company]);
+  const amcOn = basis === "amc" && !!amcSeries;
+  // Price-vs-AUM sections (Ratio, Regression, Valuation's Ratio / Best fit, Industry SIP's Ratio)
+  const allFit = useMemo(() => (amcOn && amcSeries ? joinedSeries(ds, amcSeries.rows) : all), [amcOn, amcSeries, ds, all]);
+  const fitUnit = amcOn ? `${ds.company.ticker} equity AUM (AMC-wise)` : `industry ${BASIS_UNIT[ib]}`;
   // FY28E–FY30E PAT / revenue from the saved Quarter + Annual Predictor assumptions, for the Valuation Model.
   const niftyNow = ds.prices[ds.prices.length - 1].nifty;
   const projected = useMemo(
-    () => projectYears(all, ds.aum, basis, company, fcSaved, msSaved, niftyNow),
-    [all, ds.aum, basis, company, fcSaved, msSaved, niftyNow],
+    () => projectYears(all, ds.aum, ib, company, fcSaved, msSaved, niftyNow),
+    [all, ds.aum, ib, company, fcSaved, msSaved, niftyNow],
   );
-  const fit = useMemo(() => computeFit(all, s), [all, s]);
+  const fit = useMemo(() => computeFit(allFit, s), [allFit, s]);
   const modelledN = useMemo(() => {
     if (!fit) return 0;
+    if (amcOn && amcSeries) return fit.rows.filter((r) => r.d < amcSeries.from).length; // days before AMC-wise history
     const rep = new Set(ds.aum.filter((a) => a.rep).map((a) => a.d));
     return fit.rows.filter((r) => !rep.has(r.d)).length;
-  }, [ds, fit]);
+  }, [ds, fit, amcOn, amcSeries]);
 
   const prices = ds.prices;
   const last = prices[prices.length - 1];
@@ -248,7 +281,7 @@ export default function RtaAnalytics({
   const liveQ = live.status === "ok" && live.d === last.d ? live.quotes[ds.company.key] : undefined;
   const dayChg = liveQ?.prevClose ? last.c / liveQ.prevClose - 1 : last.c / prev.c - 1;
   const priceNote = isLive ? "live" : "close";
-  const lastAum = ds.aum[ds.aum.length - 1][basis];
+  const lastAum = ds.aum[ds.aum.length - 1][ib];
   const savedAtTxt = saved.savedAt
     ? new Date(saved.savedAt).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
     : null;
@@ -302,7 +335,7 @@ export default function RtaAnalytics({
 
       <div className="aa-main">
         <div className="aa-strip">
-          <span className="aa-strip-label">Industry {BASIS_UNIT[basis]}</span>
+          <span className="aa-strip-label">Industry {BASIS_UNIT[ib]}</span>
           <span className="aa-chip">
             <span className="aa-chip-key">INDUSTRY</span>
             <span className="aa-chip-val">₹{inr(lastAum)} Cr</span>
@@ -316,15 +349,16 @@ export default function RtaAnalytics({
             {isLive ? <span className="aa-live">LIVE</span> : <span className="aa-chip-note">LAST CLOSE</span>}
           </span>
           <span className="aa-aumctl">
-          <span className="aa-chip" role="group" aria-label="AUM basis" style={{ gap: 4, padding: "3px 4px" }} hidden={section === "summary" || showFitBar}>
-            {BASES.map((b) => (
+          <span className="aa-chip" role="group" aria-label="AUM basis" style={{ gap: 4, padding: "3px 4px" }} hidden={section === "summary" || section === "amcaum" || showFitBar}>
+            {BASES.filter((b) => b !== "amc" || AMC_BASIS_SECTIONS.includes(section)).map((b) => (
               <button
                 key={b}
                 type="button"
-                aria-pressed={basis === b}
+                aria-pressed={(AMC_BASIS_SECTIONS.includes(section) ? basis : ib) === b}
                 onClick={() => setBasis(b)}
                 className="aa-basis-btn"
-                data-on={basis === b ? "1" : undefined}
+                title={b === "amc" ? "This RTA's own equity AUM: the sum of the AMCs it services (AMC tracker, AMC-wise from Jan-26; industry × share before)" : undefined}
+                data-on={(AMC_BASIS_SECTIONS.includes(section) ? basis : ib) === b ? "1" : undefined}
               >
                 {BASIS_LABEL[b]}
               </button>
@@ -388,7 +422,7 @@ export default function RtaAnalytics({
 
             {showFitBar && (
               <FitBar
-                aum={{ value: basis, set: (v) => setBasis(v as Basis), options: BASES.map((b) => ({ v: b, l: BASIS_LABEL[b] })) }}
+                aum={{ value: basis, set: (v) => setBasis(v as ViewBasis), options: BASES.map((b) => ({ v: b, l: BASIS_LABEL[b] })) }}
                 s={s}
                 set={setFit}
                 showAumOnly={section === "ratio"}
@@ -398,13 +432,14 @@ export default function RtaAnalytics({
               />
             )}
 
-            {section === "sip" && <IndustrySip flows={flows} ds={ds} all={all} ma={s.ma} aumOnly={s.aumOnly} basisUnit={BASIS_UNIT[basis]} />}
+            {section === "sip" && <IndustrySip flows={flows} ds={ds} all={allFit} ma={s.ma} aumOnly={s.aumOnly} basisUnit={fitUnit} />}
+            {section === "amcaum" && <AmcAum hist={amcHist} company={company} series={amcSeries} />}
             {section === "summary" && <AumSummary aum={ds.aum} asOf={ds.asOf} debtRate={ds.debtRate} isLive={isLive} />}
-            {section === "ratio" && fit && <Ratio fit={fit} s={s} ticker={ds.company.ticker} basisUnit={BASIS_UNIT[basis]} priceNote={priceNote} />}
+            {section === "ratio" && fit && <Ratio fit={fit} s={s} ticker={ds.company.ticker} basisUnit={fitUnit} priceNote={priceNote} />}
             {section === "regression" && fit && <Regression fit={fit} s={s} ticker={ds.company.ticker} modelledN={modelledN} priceNote={priceNote} />}
-            {section === "predictor" && <Predictor all={all} s={s} basisUnit={BASIS_UNIT[basis]} company={company} marketShare={msSaved} onShareSaved={setMsSaved} />}
+            {section === "predictor" && <Predictor all={all} s={s} basisUnit={BASIS_UNIT[ib]} company={company} marketShare={msSaved} onShareSaved={setMsSaved} />}
             {section === "quarters" && (
-              <QuarterPredictor all={all} aumRows={ds.aum} niftyNow={niftyNow} basis={basis} basisUnit={BASIS_UNIT[basis]} company={company} marketShare={msSaved} forecast={fcSaved} onSaved={setFcSaved} />
+              <QuarterPredictor all={all} aumRows={ds.aum} niftyNow={niftyNow} basis={ib} basisUnit={BASIS_UNIT[ib]} company={company} marketShare={msSaved} forecast={fcSaved} onSaved={setFcSaved} />
             )}
             {section === "notes" && <Notes />}
             {section === "yields" && <Yields company={company} forecast={fcSaved} onSaved={setFcSaved} />}
@@ -414,8 +449,8 @@ export default function RtaAnalytics({
             {section === "valuation" && (
               <Valuation
                 ds={ds}
-                all={all}
-                basisUnit={BASIS_UNIT[basis]}
+                all={allFit}
+                basisUnit={fitUnit}
                 cfg={valCfg}
                 setCfg={setValCfg}
                 saved={valSaved}

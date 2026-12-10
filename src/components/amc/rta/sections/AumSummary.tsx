@@ -11,7 +11,7 @@ const VIEWS: { k: K; label: string; title: string; first: string }[] = [
   { k: "tot", label: "Total", title: "Industry Total AUM (incl. debt)", first: "Total" },
   { k: "eq", label: "Equity", title: "Industry Equity AUM", first: "Equity" },
   { k: "ehs", label: "Equity + Hybrid + Sol", title: "Industry Eq + Hybrid + Sol AUM", first: "Eq + Hyb" },
-  { k: "debt", label: "Debt", title: "Industry Debt AUM (excl. liquid, overnight)", first: "Debt" },
+  { k: "debt", label: "Debt", title: "Industry Debt AUM (incl. liquid, overnight)", first: "Debt" },
   { k: "oth", label: "Others", title: "Industry Other AUM (index, ETF, FoF)", first: "Others" },
 ];
 
@@ -321,7 +321,7 @@ export default function AumSummary({ aum, asOf, debtRate, isLive }: { aum: AumRo
       <p className="aa-note">
         Every figure is the average daily industry AUM over the window (sum of daily values ÷ trading days), data to {asOf}. Only month-end values are
         actual; days in between are modelled. The tiles show the latest day ({isLive ? "live, NIFTY 500-linked" : status}). Equity, hybrid,
-        solution-oriented and others move with NIFTY 500, with each month&apos;s unexplained gap phased in evenly by trading day. Debt excludes liquid and
+        solution-oriented and others move with NIFTY 500, with each month&apos;s unexplained gap phased in evenly by trading day. Debt includes liquid and
         overnight funds and grows at {(debtRate * 100).toFixed(1)}% a year by calendar day, with its month-end gap (net flows) phased in the same way.
         Total = equity + hybrid + solution + others + debt. Days after the last month-end are provisional.
       </p>

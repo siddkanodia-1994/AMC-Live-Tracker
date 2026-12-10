@@ -33,7 +33,7 @@ export default function DebtRate({ rate, onSaved }: { rate: number; onSaved?: ()
   return (
     <span
       className="aa-debt"
-      title="Debt build-up: debt AUM (excl. liquid and overnight) grows at this annual rate by calendar day between month-ends; each month's gap to actual debt AUM is phased in as net flows. Changes Total for everyone."
+      title="Debt build-up: debt AUM (incl. liquid and overnight funds) grows at this annual rate by calendar day between month-ends; each month's gap to actual debt AUM is phased in as net flows. Changes Total for everyone."
     >
       <label className="aa-debt-label" htmlFor="aa-debt-rate">
         Debt growth

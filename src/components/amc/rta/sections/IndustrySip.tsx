@@ -1,5 +1,5 @@
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 04a3646 (components/sections/IndustrySip.tsx). Changes, all "port:": imports point at src/lib/rta; a recharts 3.9 type note; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/IndustrySip.tsx). Changes, all "port:": imports point at src/lib/rta; a recharts 3.9 type note; JSX leading spaces as {" "}.
 // Industry SIP (replica of the AMC tracker's Industry SIP section): AMFI monthly SIP contributions,
 // equity net flows and bulk flows, YoY with Mean ±1 / ±2 SD bands, the selected RTA's Ratio / PE /
 // Growth ÷ PE stacked underneath (Corr / R² vs the flow YoY, with a lead / lag), and a FY / quarter / month ledger.
@@ -10,6 +10,7 @@ import { avgSeries, bandStats, fqOf, fyOf, monthLong, monthShort, pairCorr, yoyS
 import { inr, mean, movingAvg, pct, rangeStart, signed, type Range } from "@/lib/rta/stats";
 import { BAND_COLORS } from "../charts";
 import { Band, Chg, Info, RangeButtons } from "../ui";
+import IndustryAumYoy from "./IndustryAumYoy";
 
 const btnOn = "rounded-md bg-foreground px-2 py-1 text-xs text-background";
 const btnOff = "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground";
@@ -20,6 +21,7 @@ const CHARTS: { v: FlowKey; l: string; unit: string; n: number }[] = [
   { v: "net", l: "Industry net flows growth", unit: "Industry equity net flows", n: 3 },
   { v: "bulk", l: "Bulk flows", unit: "Bulk flows (net flows − SIP)", n: 3 },
 ];
+const AUM_CHART = { v: "aum", l: "Industry AUM YoY growth" } as const; // daily, own controls (IndustryAumYoy)
 type Cmp = "ratio" | "pe" | "gpe";
 const CMPS: { v: Cmp; l: string }[] = [
   { v: "ratio", l: "Ratio" },
@@ -78,7 +80,8 @@ function MonthBand({ data, fmt, name }: { data: { m: string; v: number | null }[
 }
 
 export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: { flows: IndustryFlows; ds: Dataset; all: Joined[]; ma: number; aumOnly: boolean; basisUnit: string }) {
-  const [chart, setChart] = useState<FlowKey>("sip");
+  const [pick, setPick] = useState<FlowKey | "aum">("sip");
+  const chart: FlowKey = pick === "aum" ? "sip" : pick;
   const [avgN, setAvgN] = useState<Record<FlowKey, number>>({ sip: 1, net: 3, bulk: 3 });
   const [range, setRange] = useState<Range>("3Y");
   const [from, setFrom] = useState<string | null>(null);
@@ -199,6 +202,19 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
     return { l: monthLong(r.m), v: r.v, mom: i > 0 ? r.v / sip[i - 1].v - 1 : null, yoy: i >= 12 ? r.v / sip[i - 12].v - 1 : null };
   }).reverse();
 
+  const chartLabel = (
+    <label className="flex items-center gap-1.5">
+      <span className={LBL}>Chart</span>
+      <select className="rounded-md border bg-card px-2 py-1 text-xs" value={pick} onChange={(e) => setPick(e.target.value as FlowKey | "aum")} aria-label="Chart">
+        {[...CHARTS, AUM_CHART].map((c) => (
+          <option key={c.v} value={c.v}>
+            {c.l}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   return (
     <>
       <div className="aa-reused">
@@ -216,17 +232,12 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
             </p>
           </div>
 
+          {pick === "aum" ? (
+            <IndustryAumYoy ds={ds} ma={ma} aumOnly={aumOnly} rta={rta} chartSelect={chartLabel} />
+          ) : (
+            <>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border bg-background p-2">
-            <label className="flex items-center gap-1.5">
-              <span className={LBL}>Chart</span>
-              <select className="rounded-md border bg-card px-2 py-1 text-xs" value={chart} onChange={(e) => setChart(e.target.value as FlowKey)} aria-label="Chart">
-                {CHARTS.map((c) => (
-                  <option key={c.v} value={c.v}>
-                    {c.l}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {chartLabel}
             <label className="flex items-center gap-1.5">
               <span className={LBL}>Avg months</span>
               <input
@@ -303,7 +314,7 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
             <div className="space-y-1 border-t pt-3">
               <p className="text-sm font-medium">Ratio · {rta}</p>
               <p className="text-xs text-muted-foreground">
-                Price ÷ {ma}D-avg industry {basisUnit} ({aumOnly ? "raw price" : `${ma}D-avg price`}, the Ratio tab&apos;s toolbar) · month averages{n > 1 ? ` over ${n} months` : ""}{" "}· bands: Mean ±1 / ±2 SD of the months shown
+                Price ÷ {ma}D-avg {basisUnit} ({aumOnly ? "raw price" : `${ma}D-avg price`}, the Ratio tab&apos;s toolbar) · month averages{n > 1 ? ` over ${n} months` : ""}{" "}· bands: Mean ±1 / ±2 SD of the months shown
               </p>
               <p className="font-mono text-xs text-muted-foreground">vs {meta.unit} YoY: {corrTxt(calc.corr.ratio)}</p>
               <MonthBand data={calc.series.ratio} fmt={(v) => v.toExponential(2)} name="Ratio" />
@@ -337,6 +348,8 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
               })()}
               <MonthBand data={calc.series.gpe} fmt={(v) => v.toFixed(2)} name="Growth ÷ PE" />
             </div>
+          )}
+            </>
           )}
         </div>
       </div>

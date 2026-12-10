@@ -227,7 +227,7 @@ export default function Valuation({
       name: "Ratio",
       sub: `${periodTxt} · ${fit?.n ?? 0} sessions`,
       info: [
-        ["Ratio", `Share price ÷ ${ms.ratioMa}D-avg industry ${basisUnit}`],
+        ["Ratio", `Share price ÷ ${ms.ratioMa}D-avg ${basisUnit}`],
         ["Period", `${periodTxt} · ${fit?.n ?? 0} sessions`],
         ["Bear / Base / Bull", `The mean ratio at ${lvTxt}`],
         ["Multiplied by", `Today's ${todayTxt}, ₹${inr(aumNow)} Cr`],
