@@ -869,3 +869,33 @@
 .aa .vm-reset { position: absolute; top: -7px; right: -7px; width: 15px; height: 15px; padding: 0; border: 0; border-radius: 50%; font: 700 10px/15px var(--pl-font-sans); text-align: center; color: var(--pl-on-dark); background: var(--pl-flag-modelled); cursor: pointer; z-index: 1; }
 .aa .vm-reset:focus-visible { outline: 2px solid var(--pl-color-primary); }
 .aa .vs-ty .vs-ty-mine { margin-left: 6px; padding: 1px 6px; border: 1px dashed var(--pl-flag-modelled); background: rgba(109, 40, 217, 0.12); color: #fff; font: 600 11px/1.4 var(--pl-font-sans); cursor: pointer; }
+
+/* ── AUM Predictor: take rate by fund category (take-rate-section.tsx) ── */
+.aa .tr { display: grid; gap: 16px; }
+.aa .tr .tr-band-ter { background: #374151; }
+.aa .tr-scroll { overflow-x: auto; }
+.aa .tr-t { width: 100%; border-collapse: collapse; font-size: 13px; }
+.aa .tr-t th, .aa .tr-t td { padding: 7px 8px; border-bottom: 1px solid var(--pl-ledger-rule); white-space: nowrap; }
+.aa .tr-t thead th { text-align: right; font-weight: 600; color: var(--pl-ledger-cell); }
+.aa .tr-t thead th:first-child, .aa .tr-t tbody th { text-align: left; padding-left: 12px; font-weight: 400; color: var(--pl-ledger-cell); }
+.aa .tr-t td { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.aa .tr-t td[data-tip] { cursor: help; }
+.aa .tr-t td:focus-visible { outline: 2px solid var(--pl-color-primary); outline-offset: -2px; }
+.aa .tr-t .is-cur { background: #fdf2f2; }
+.aa .tr-t thead th.is-cur { color: var(--pl-color-primary); font-weight: 700; }
+.aa .tr-t .tr-none { color: #bbb; font-weight: 400; }
+.aa .tr-t .tr-carried { background: #fff7ed; }
+.aa .tr-t .tr-extra th, .aa .tr-t .tr-extra td { font-size: 12px; }
+.aa .tr-dot { color: #ea580c; margin-left: 2px; }
+.aa .tr-flag { color: #dc2626; font-weight: 700; margin-left: 2px; }
+.aa .tr-t th.tr-collapsed { width: 22px; padding: 4px 2px; background: #f5f5f5; text-align: center; }
+.aa .tr-t th.tr-collapsed button { writing-mode: vertical-rl; transform: rotate(180deg); border: 0; background: none; font-size: 10px; color: #999; cursor: pointer; padding: 0; }
+.aa .tr-t td.tr-collapsed-body { width: 22px; padding: 4px 2px; background: #f5f5f5; text-align: center; vertical-align: middle; }
+.aa .tr-t td.tr-collapsed-body span { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 10px; font-weight: 400; color: #aaa; }
+.aa .tr-fold { margin-left: 4px; border: 0; background: none; color: #999; cursor: pointer; font-size: 10px; padding: 0; }
+.aa .tr-note { margin: 0; padding: 6px 12px 8px; font-size: 11px; color: var(--pl-color-text-muted); }
+.aa .tr-amc { border-bottom: 1px solid var(--pl-ledger-rule); }
+.aa .tr-amc summary { padding: 7px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.aa .tr-here { color: var(--pl-color-primary); font-weight: 400; }
+.aa .tr-q { margin-bottom: 4px; }
+.tr-tip { position: fixed; z-index: 60; width: 320px; padding: 8px 10px; border-radius: 6px; background: #1f2937; color: #fff; font-size: 11px; line-height: 1.45; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
