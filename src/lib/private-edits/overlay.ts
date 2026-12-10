@@ -7,6 +7,7 @@ import type { SipQuarterValue } from "@/lib/aum/sip-quarterly-matrix";
 import type { PeOverrides, PeScenario } from "@/lib/valuation/pe-overrides";
 import { snapshotFieldFor, type EstimateKind } from "@/lib/valuation/target-year";
 import { isManualFy, withManualFyValue, type ManualFyRow } from "@/lib/aum/manual-fy-row";
+import { isDebtRate } from "@/lib/aum/industry-amfi-series";
 
 /** Every key present is an edit (null = the visitor cleared the cell); an absent key = the owner's value. */
 export interface PrivateEdits {
@@ -25,6 +26,8 @@ export interface PrivateEdits {
   manualFy?: Record<string, Record<string, number | null>>;
   /** The manual FY row's year label (2029 = FY 2029). */
   manualFyYear?: number;
+  /** The AUM Summary Industry tab's debt growth rate (fraction). */
+  industryDebtRate?: number;
 }
 
 export const EMPTY_PRIVATE_EDITS: PrivateEdits = { v: 1, inputs: {}, estimates: {}, pe: {}, sipPct: {} };
@@ -47,6 +50,7 @@ export function parsePrivateEdits(raw: string | null): PrivateEdits {
       ...(typeof x.targetFy === "number" && Number.isInteger(x.targetFy) ? { targetFy: x.targetFy } : {}),
       ...(x.manualFy && typeof x.manualFy === "object" && !Array.isArray(x.manualFy) ? { manualFy: obj(x.manualFy) } : {}),
       ...(isManualFy(x.manualFyYear) ? { manualFyYear: x.manualFyYear } : {}),
+      ...(isDebtRate(x.industryDebtRate) ? { industryDebtRate: x.industryDebtRate } : {}),
     };
   } catch {
     return EMPTY_PRIVATE_EDITS;
@@ -64,7 +68,8 @@ export function countPrivateEdits(e: PrivateEdits): number {
     nested(e.sipPct) +
     nested(e.manualFy ?? {}) +
     (e.targetFy !== undefined ? 1 : 0) +
-    (e.manualFyYear !== undefined ? 1 : 0)
+    (e.manualFyYear !== undefined ? 1 : 0) +
+    (e.industryDebtRate !== undefined ? 1 : 0)
   );
 }
 
@@ -156,6 +161,14 @@ export function withManualFyYear(e: PrivateEdits, fiscalYear: number): PrivateEd
   return { ...e, manualFyYear: fiscalYear };
 }
 
+export function withIndustryDebtRate(e: PrivateEdits, rate: number): PrivateEdits {
+  return { ...e, industryDebtRate: rate };
+}
+
+export function overlayIndustryDebtRate(rate: number, e: PrivateEdits): number {
+  return e.industryDebtRate ?? rate;
+}
+
 export function withSipPct(e: PrivateEdits, amcId: number, quarterKey: string, value: number | null): PrivateEdits {
   const k = String(amcId);
   return { ...e, sipPct: { ...e.sipPct, [k]: { ...e.sipPct[k], [quarterKey]: value } } };
@@ -170,7 +183,8 @@ export type PrivateCell =
   | { kind: "sipPct"; amcId: number; quarterKey: string }
   | { kind: "targetFy" }
   | { kind: "manualFy"; fiscalYear: number; slug: string }
-  | { kind: "manualFyYear" };
+  | { kind: "manualFyYear" }
+  | { kind: "industryDebtRate" };
 
 function normalise(cell: PrivateCell): PrivateCell {
   if (cell.kind !== "estimate") return cell;
@@ -195,6 +209,8 @@ export function isPrivateCell(e: PrivateEdits, cell: PrivateCell): boolean {
       return has(e.manualFy?.[String(c.fiscalYear)], c.slug);
     case "manualFyYear":
       return e.manualFyYear !== undefined;
+    case "industryDebtRate":
+      return e.industryDebtRate !== undefined;
   }
 }
 
@@ -246,6 +262,11 @@ export function withoutCell(e: PrivateEdits, cell: PrivateCell): PrivateEdits {
     case "manualFyYear": {
       const rest = { ...e };
       delete rest.manualFyYear;
+      return rest;
+    }
+    case "industryDebtRate": {
+      const rest = { ...e };
+      delete rest.industryDebtRate;
       return rest;
     }
   }

@@ -1,8 +1,9 @@
 import { asc, eq, sql } from "drizzle-orm";
 import { db } from "../db/client";
-import { indexDailyLevel, industryAmfiDailyAum, industryAmfiMonthAum } from "../db/schema";
-import { INDUSTRY_DEBT_GROWTH_RATE, type AmfiMonthAum } from "./industry-amfi-aum";
-import { buildAumDaily, type AumBuild } from "./industry-amfi-model";
+import { appSettings, indexDailyLevel, industryAmfiDailyAum, industryAmfiMonthAum } from "../db/schema";
+import type { AmfiMonthAum } from "./industry-amfi-aum";
+import { INDUSTRY_DEBT_GROWTH_RATE, isDebtRate, toModelAnchors, type IndustryAmfiAumResponse } from "./industry-amfi-series";
+import { buildAumDaily } from "./industry-amfi-model";
 
 // DB side of the AUM Summary Industry tab: the AMFI month-end anchors, the
 // NIFTY 500 levels this app already stores (index_daily_level only has rows
@@ -10,6 +11,22 @@ import { buildAumDaily, type AumBuild } from "./industry-amfi-model";
 // modelled daily series built from them.
 
 const NIFTY_500 = "NIFTY_500";
+const DEBT_RATE_KEY = "industry_debt_growth_rate";
+
+/** The owner's debt growth rate (fraction); the default until one is saved. */
+export async function getIndustryDebtRate(): Promise<number> {
+  const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, DEBT_RATE_KEY));
+  const v = row ? Number(row.value) : NaN;
+  return isDebtRate(v) ? v : INDUSTRY_DEBT_GROWTH_RATE;
+}
+
+export async function setIndustryDebtRate(rate: number): Promise<void> {
+  const value = String(rate);
+  await db
+    .insert(appSettings)
+    .values({ key: DEBT_RATE_KEY, value })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value, updatedAt: new Date() } });
+}
 
 export async function getAmfiMonthAum(): Promise<AmfiMonthAum[]> {
   const rows = await db.select().from(industryAmfiMonthAum).orderBy(asc(industryAmfiMonthAum.reportMonth));
@@ -48,34 +65,24 @@ export async function upsertAmfiMonthAum(r: AmfiMonthAum): Promise<void> {
     .onConflictDoUpdate({ target: industryAmfiMonthAum.reportMonth, set: { ...set, fetchedAt: sql`now()` } });
 }
 
-/** The modelled daily series from the stored anchors and every stored NIFTY 500 level (today's live one included). */
-export async function buildIndustryAmfiDaily(): Promise<AumBuild & { anchors: AmfiMonthAum[] }> {
-  const [anchors, levels] = await Promise.all([
+/** The model's inputs: stored anchors, every stored NIFTY 500 level (today's live one included) and the owner's debt rate. */
+export async function getIndustryAmfiInputs(): Promise<IndustryAmfiAumResponse & { months: AmfiMonthAum[] }> {
+  const [months, levels, debtRate] = await Promise.all([
     getAmfiMonthAum(),
     db
       .select({ d: indexDailyLevel.snapshotDate, close: sql<number>`${indexDailyLevel.levelValue}::float` })
       .from(indexDailyLevel)
       .where(eq(indexDailyLevel.indexKey, NIFTY_500))
       .orderBy(asc(indexDailyLevel.snapshotDate)),
+    getIndustryDebtRate(),
   ]);
-  const built = buildAumDaily(
-    anchors.map((a) => ({
-      month: a.reportMonth,
-      ex_debt: a.equityCr + a.hybridCr + a.solutionOrientedCr + a.othersCr,
-      debt: a.debtCr,
-      equity: a.equityCr,
-      hybrid: a.hybridCr,
-      solution_oriented: a.solutionOrientedCr,
-    })),
-    levels.map((l) => ({ d: String(l.d), close: Number(l.close) })),
-    INDUSTRY_DEBT_GROWTH_RATE
-  );
-  return { ...built, anchors };
+  return { months, anchors: toModelAnchors(months), closes: levels.map((l) => ({ d: String(l.d), close: Number(l.close) })), debtRate };
 }
 
 /** Rewrite industry_amfi_daily_aum from the model (cron). Returns the rows written. */
 export async function rebuildIndustryAmfiDaily(): Promise<{ days: number; from: string | null; to: string | null; provisionalFrom: string | null; flags: string[]; warnings?: string[] }> {
-  const b = await buildIndustryAmfiDaily();
+  const inputs = await getIndustryAmfiInputs();
+  const b = buildAumDaily(inputs.anchors, inputs.closes, inputs.debtRate);
   const r2 = (x: number) => String(Math.round(x * 100) / 100);
   const rows = b.rows.map((r) => ({
     snapshotDate: r.d,

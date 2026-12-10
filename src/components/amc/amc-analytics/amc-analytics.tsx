@@ -24,14 +24,14 @@ import { toLedgerPoints } from "@/lib/aum/period-ledger-rows";
 import type { LiveAumSnapshot } from "@/lib/aum/types";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { AumSummaryLedger, type LedgerSelectKey, type LedgerSelections } from "./aum-summary-ledger";
-import { AumPredictorSection, LivePredictorSection, PatEstimatesSection, RatioSection, RegressionSection, useFitControls, ValuationModelSection } from "./sections";
+import { AumPredictorSection, LivePredictorSection, PatEstimatesSection, RatioSection, RegressionSection, SavedNumberInput, useFitControls, ValuationModelSection } from "./sections";
 import { TakeRateSection } from "./take-rate-section";
 import { SipScoreSection } from "./sip-score-section";
-import { PrivateEditsBar } from "./private-edits-ui";
+import { PrivateEditsBar, usePrivateMark } from "./private-edits-ui";
 import { IndustrySipView } from "./industry-sip-view";
 import { useIndustryMonthlyFlows } from "@/hooks/use-industry-monthly-flows";
-import { useIndustryAmfiAum } from "@/hooks/use-industry-amfi-aum";
-import { INDUSTRY_DEBT_GROWTH_RATE as INDUSTRY_DEBT_RATE, type IndustryAmfiAumPoint } from "@/lib/aum/industry-amfi-aum";
+import { saveIndustryDebtRate, useIndustryAmfiAum } from "@/hooks/use-industry-amfi-aum";
+import { DEBT_RATE_MAX, INDUSTRY_DEBT_GROWTH_RATE, isDebtRate, type IndustryAmfiAumPoint } from "@/lib/aum/industry-amfi-series";
 import { parseScorePath, SCORE_HOME, SCORE_PARAM, scoreHref, ScoreNavProvider } from "@/components/amc/score/score-nav";
 import { SCORE_NAV_GROUPS } from "@/components/amc/score/score-nav-items";
 import type { ScoreCmpPrices } from "@/components/amc/score/pages/valuations";
@@ -253,6 +253,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   // comes back when AUM Summary is reopened).
   const slug = pickedSlug === INDUSTRY_SLUG && section !== "summary" ? AMC_TABS[0].slug : pickedSlug;
   const { data: industry, error: industryError } = useIndustryAmfiAum(section === "summary");
+  const markOf = usePrivateMark();
   // AMFI's industry-wide SIP: the strip shows the latest industry SIP; the AMC
   // tabs stay (2026-12-03) and pick whose lines the Compare toggles stack under it.
   const isIndustry = section === "industry-sip";
@@ -611,6 +612,27 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                       unitLine="₹ Cr · daily avg · AMFI month-end anchored"
                       caption="Total equity AUM"
                       secondary={{ model: industryModels.total, slug: "industry-total", caption: "Total industry AUM" }}
+                      bandExtra={
+                        <span
+                          className="pl-band-toggle pl-band-rate"
+                          title="Debt AUM's yearly growth between AMFI month-ends and after the latest AMFI month. Each month still lands on AMFI's own figure."
+                        >
+                          Debt growth
+                          <SavedNumberInput
+                            value={industry?.debtRate ?? null}
+                            scale={100}
+                            decimals={2}
+                            ariaLabel="Debt growth rate (% a year)"
+                            onSave={async (v) => {
+                              const rate = v ?? INDUSTRY_DEBT_GROWTH_RATE;
+                              if (!isDebtRate(rate)) throw new Error(`Debt growth must be 0% to ${DEBT_RATE_MAX * 100}% a year`);
+                              await saveIndustryDebtRate(rate);
+                            }}
+                            mine={markOf({ kind: "industryDebtRate" })}
+                          />
+                          % / yr
+                        </span>
+                      }
                       selections={selections}
                       onSelect={onSelect}
                     />
@@ -619,7 +641,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                       {industryModels.equity.lastDate ? `, data to ${industryModels.equity.lastDate}` : ""}. Each month ends on AMFI&apos;s
                       Monthly Report net AUM (equity: Growth/Equity oriented schemes; total: AMFI Grand Total, which leaves out
                       domestic fund of funds); in between, equity, hybrid + solution and other schemes move with NIFTY 500 and
-                      debt grows at {Math.round(INDUSTRY_DEBT_RATE * 100)}% a year, with each month&apos;s gap to AMFI phased in
+                      debt grows at {Number(((industry?.debtRate ?? INDUSTRY_DEBT_GROWTH_RATE) * 100).toFixed(2))}% a year, with each month&apos;s gap to AMFI phased in
                       evenly.
                       {industry?.provisionalFrom
                         ? ` From ${formatIsoDay(industry.provisionalFrom)} (after AMFI's ${monthLabel(industry.lastAmfiMonth ?? "")} report) the figures are provisional until AMFI publishes the next month.`

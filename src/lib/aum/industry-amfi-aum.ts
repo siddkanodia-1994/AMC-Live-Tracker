@@ -16,24 +16,6 @@
 
 import { monthlyReportUrl, readReportRows, shiftTarget, type TargetMonth } from "./amfi-monthly-flows";
 
-/** /api/industry-amfi-aum: the modelled daily series (₹ Cr). */
-export interface IndustryAmfiAumPoint {
-  date: string;
-  equityCr: number;
-  totalCr: number;
-  provisional: boolean;
-}
-
-export interface IndustryAmfiAumResponse {
-  points: IndustryAmfiAumPoint[];
-  /** "YYYY-MM": the latest AMFI month stored. */
-  lastAmfiMonth: string | null;
-  provisionalFrom: string | null;
-}
-
-/** Debt-oriented AUM's growth between month-ends (all debt incl. liquid / overnight), as the RTA tracker's default. */
-export const INDUSTRY_DEBT_GROWTH_RATE = 0.07;
-
 export const FIRST_AMFI_MONTH = "2022-04"; // the daily series starts after the Apr-22 month-end
 
 const MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];

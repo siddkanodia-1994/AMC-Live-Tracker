@@ -7,6 +7,15 @@ import {
   type AmfiMonthAum,
 } from "./industry-amfi-aum";
 import { buildAumDaily } from "./industry-amfi-model";
+import { industryPoints, isDebtRate } from "./industry-amfi-series";
+import {
+  countPrivateEdits,
+  EMPTY_PRIVATE_EDITS,
+  overlayIndustryDebtRate,
+  parsePrivateEdits,
+  withIndustryDebtRate,
+  withoutCell,
+} from "@/lib/private-edits/overlay";
 
 const OCT = { year: 2026, month: 10 };
 const NAUM = "Net Assets Under Management as on October 31, 2026 (INR in crore)";
@@ -177,5 +186,42 @@ describe("buildAumDaily", () => {
     expect(nov2.is_provisional).toBe(true);
     expect(nov2.equity).toBeCloseTo((450 * 104) / 102, 6);
     expect(b.rows[0].d).toBe("2026-10-01");
+  });
+});
+
+describe("debt growth rate", () => {
+  const anchors = [
+    { month: "2026-09", ex_debt: 600, debt: 400, equity: 400, hybrid: 100, solution_oriented: 0 },
+    { month: "2026-10", ex_debt: 660, debt: 420, equity: 450, hybrid: 100, solution_oriented: 0 },
+  ];
+  const closes = [
+    { d: "2026-09-30", close: 100 },
+    { d: "2026-10-15", close: 103 },
+    { d: "2026-10-30", close: 102 },
+    { d: "2026-12-30", close: 102 },
+  ];
+
+  it("moves only total AUM, and month-ends stay on AMFI's figure", () => {
+    const at7 = industryPoints({ anchors, closes }, 0.07);
+    const at10 = industryPoints({ anchors, closes }, 0.1);
+    const oct30 = (ps: typeof at7) => ps.find((p) => p.date === "2026-10-30")!;
+    expect(oct30(at7).totalCr).toBeCloseTo(1080, 6);
+    expect(oct30(at10).totalCr).toBeCloseTo(1080, 6);
+    const dec30 = (ps: typeof at7) => ps.find((p) => p.date === "2026-12-30")!;
+    expect(dec30(at10).equityCr).toBeCloseTo(dec30(at7).equityCr, 9);
+    expect(dec30(at10).totalCr).toBeCloseTo(660 + 420 * Math.pow(1.1, 61 / 365), 6);
+    expect(dec30(at10).provisional).toBe(true);
+  });
+
+  it("bounds the rate and lets a visitor's own rate win", () => {
+    expect(isDebtRate(0.08)).toBe(true);
+    expect(isDebtRate(-0.01)).toBe(false);
+    expect(isDebtRate(0.31)).toBe(false);
+    const e = withIndustryDebtRate(EMPTY_PRIVATE_EDITS, 0.1);
+    expect(overlayIndustryDebtRate(0.08, e)).toBe(0.1);
+    expect(overlayIndustryDebtRate(0.08, EMPTY_PRIVATE_EDITS)).toBe(0.08);
+    expect(countPrivateEdits(e)).toBe(1);
+    expect(parsePrivateEdits(JSON.stringify(e)).industryDebtRate).toBe(0.1);
+    expect(withoutCell(e, { kind: "industryDebtRate" }).industryDebtRate).toBeUndefined();
   });
 });

@@ -914,3 +914,7 @@
 .aa .tr-here { color: var(--pl-color-primary); font-weight: 400; }
 .aa .tr-q { margin-bottom: 4px; }
 .tr-tip { position: fixed; z-index: 60; width: 320px; padding: 8px 10px; border-radius: 6px; background: #1f2937; color: #fff; font-size: 11px; line-height: 1.45; white-space: pre-line; pointer-events: none; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); }
+
+/* Industry tab: the debt growth rate box in the band. */
+.aa .pl-band-rate { display: inline-flex; align-items: center; gap: 6px; }
+.aa .pl-band-rate .vm-in { width: 56px; text-align: right; color: #000; background: #fff; border: 0; border-radius: 2px; padding: 1px 4px; }

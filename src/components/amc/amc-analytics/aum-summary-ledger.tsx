@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   LEDGER_WEEKDAYS,
   LEDGER_WINDOWS,
@@ -351,6 +351,7 @@ export function AumSummaryLedger({
   onSelect,
   caption,
   secondary,
+  bandExtra,
 }: {
   model: PeriodLedger;
   /** The AMC on screen: keys its manual FY figure. */
@@ -363,6 +364,8 @@ export function AumSummaryLedger({
   caption?: string;
   /** A second series in the same format beside the first (the Industry tab's total AUM); the weekday tables are off then. */
   secondary?: { model: PeriodLedger; slug: string; caption: string };
+  /** Extra band controls, before the projection switch (the Industry tab's debt growth rate). */
+  bandExtra?: ReactNode;
 }) {
   const [hideWeekdays, setHideWeekdays] = useState(true);
   const [projectNext, setProjectNext] = useState(false);
@@ -388,6 +391,7 @@ export function AumSummaryLedger({
             Hide weekday tables
           </label>
         )}
+        {bandExtra}
         <label className="pl-band-toggle pl-band-toggle--next" title="Add the next quarter, assuming today's live AUM is its average">
           <input type="checkbox" checked={projectNext} onChange={(e) => setProjectNext(e.target.checked)} />
           Project {projLabel ?? "next quarter"}
