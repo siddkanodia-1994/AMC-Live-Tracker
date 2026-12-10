@@ -144,6 +144,21 @@
 .aa .pl-row--single > .pl-period { width: 100%; flex: 1 1 auto; border-right: 0; }
 .aa .pl-row--single > .pl-scroll { padding-right: 0; border-right: 0; }
 
+/* Industry tab: two series in the period-table format side by side
+   (total equity AUM | total industry AUM), each under a dark caption. */
+.aa .pl-row--pair { gap: 16px; }
+.aa .pl-row--pair > .pl-pair-col { flex: 0 0 calc(34% + 40px); min-width: 330px; }
+.aa .pl-pair-col > .pl-period { width: 100%; flex: none; border-right: 0; }
+.aa .pl-pair-cap {
+  background: var(--pl-ledger-head);
+  color: var(--pl-on-dark);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 6px 10px;
+}
+
 /* Column widths, as % of the period table */
 .aa .pl-col-period { width: 44%; }
 .aa .pl-col-val { width: 20%; }

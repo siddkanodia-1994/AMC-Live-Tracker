@@ -1120,3 +1120,60 @@ export const weeklyReport = pgTable(
   },
   (t) => [uniqueIndex("weekly_report_week_ending_idx").on(t.weekEnding)]
 );
+
+// AMC Analytics → AUM Summary's Industry tab: AMFI's monthly report, "Net
+// Assets Under Management as on <month-end>" (₹ Cr), summed by category
+// across open-ended, close-ended and interval schemes -- the month-end
+// anchors of the industry daily AUM (method from the RTA tracker,
+// rta-live-aum-tracker d7502d0). One row per month. Seeded Apr 2022 → Oct
+// 2026 from that tracker's data/amfi_anchors.json (built from the same
+// AMFI files); later months are fetched by the daily cron
+// (runIndustryAmfiAumIngestion). grand_total is AMFI's Grand Total, which
+// leaves out domestic fund of funds; the five categories add up to it.
+export const industryAmfiMonthAum = pgTable(
+  "industry_amfi_month_aum",
+  {
+    id: serial("id").primaryKey(),
+    // "YYYY-MM"
+    reportMonth: text("report_month").notNull(),
+    equityCr: numeric("equity_cr", { precision: 18, scale: 2 }).notNull(),
+    hybridCr: numeric("hybrid_cr", { precision: 18, scale: 2 }).notNull(),
+    solutionOrientedCr: numeric("solution_oriented_cr", { precision: 18, scale: 2 }).notNull(),
+    // Index funds, ETFs (incl. gold / silver) and fund of funds investing overseas.
+    othersCr: numeric("others_cr", { precision: 18, scale: 2 }).notNull(),
+    // All debt-oriented schemes, incl. liquid and overnight funds.
+    debtCr: numeric("debt_cr", { precision: 18, scale: 2 }).notNull(),
+    liquidCr: numeric("liquid_cr", { precision: 18, scale: 2 }).notNull(),
+    overnightCr: numeric("overnight_cr", { precision: 18, scale: 2 }).notNull(),
+    grandTotalCr: numeric("grand_total_cr", { precision: 18, scale: 2 }).notNull(),
+    sourceUrl: text("source_url").notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("industry_amfi_month_aum_month_idx").on(t.reportMonth)]
+);
+
+// The modelled daily industry AUM built from those anchors and NIFTY 500
+// (src/lib/aum/industry-amfi-model.ts), rewritten whole by the daily cron.
+// The Industry tab computes the same series on read so today's live NIFTY
+// 500 shows intraday; this table is the stored record for other readers.
+export const industryAmfiDailyAum = pgTable(
+  "industry_amfi_daily_aum",
+  {
+    id: serial("id").primaryKey(),
+    snapshotDate: date("snapshot_date").notNull(),
+    equityCr: numeric("equity_cr", { precision: 18, scale: 2 }).notNull(),
+    // Equity + hybrid + solution-oriented.
+    ehsCr: numeric("ehs_cr", { precision: 18, scale: 2 }).notNull(),
+    exDebtCr: numeric("ex_debt_cr", { precision: 18, scale: 2 }).notNull(),
+    debtCr: numeric("debt_cr", { precision: 18, scale: 2 }).notNull(),
+    totalCr: numeric("total_cr", { precision: 18, scale: 2 }).notNull(),
+    nifty500: numeric("nifty500", { precision: 18, scale: 4 }).notNull(),
+    // "YYYY-MM": the month-end anchor this day ramps onto.
+    segmentMonth: text("segment_month").notNull(),
+    isAnchor: boolean("is_anchor").notNull(),
+    // After the last stored AMFI month: index / debt-rate only, no ramp.
+    isProvisional: boolean("is_provisional").notNull(),
+    computedAt: timestamp("computed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("industry_amfi_daily_aum_date_idx").on(t.snapshotDate)]
+);

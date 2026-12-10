@@ -12,7 +12,9 @@ import { runEtfIngestion } from "@/lib/etf/ingest";
 import { runMcxIngestion } from "@/lib/mcx/ingest";
 import { runAmcStockIngestion } from "@/lib/amc-stock/ingest";
 import { createDailyFortnightlySnapshots } from "@/lib/aum/fortnightly-update";
-import { runAmfiMonthlyFlowIngestion } from "@/lib/aum/amfi-monthly-flows";
+import { runAmfiMonthlyFlowIngestion, targetMonthFor } from "@/lib/aum/amfi-monthly-flows";
+import { runIndustryAmfiAumIngestion } from "@/lib/aum/industry-amfi-aum";
+import { getAmfiMonthAum, rebuildIndustryAmfiDaily, upsertAmfiMonthAum } from "@/lib/aum/industry-amfi-store";
 import { getAllMonthlyFlows, upsertMonthlyFlow } from "@/lib/aum/industry-flows";
 import { getIstDateString } from "@/lib/utils/date";
 import { flushOpsRun, hasCompletedRunSince, runOpsStep, startOpsRun } from "@/lib/ops/run-log";
@@ -257,6 +259,26 @@ async function runDailySnapshot(mode: "primary" | "retry"): Promise<NextResponse
         }),
       (r) => ({ summary: r.summary, details: { status: r.status, month: r.month, write: r.write, revisions: r.revisions } })
     );
+
+    // Best-effort, fully isolated: the AUM Summary Industry tab's month-end
+    // anchors -- AMFI's Monthly Report net AUM by category for any month not
+    // stored yet (a 404 until AMFI publishes is a quiet no-op), then the
+    // modelled daily industry AUM rebuilt from them and today's NIFTY 500.
+    await runOpsStep(
+      run,
+      "runIndustryAmfiAumIngestion",
+      () =>
+        runIndustryAmfiAumIngestion({
+          target: targetMonthFor(getIstDateString()),
+          existing: getAmfiMonthAum,
+          upsert: upsertAmfiMonthAum,
+        }),
+      (r) => ({ summary: r.summary, details: { status: r.status, written: r.written } })
+    );
+    await runOpsStep(run, "rebuildIndustryAmfiDaily", () => rebuildIndustryAmfiDaily(), (r) => ({
+      summary: `${r.days} days ${r.from} → ${r.to}${r.provisionalFrom ? `, provisional from ${r.provisionalFrom}` : ""}${r.flags.length ? ` · ${r.flags.join("; ")}` : ""}`,
+      details: { ...r },
+    }));
 
     // Final marker the retry-only run checks: "fail" when DHAN was fully
     // unavailable (e.g. expired token at 16:05) so a later retry -- after the
