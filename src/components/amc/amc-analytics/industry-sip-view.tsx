@@ -53,6 +53,7 @@ import { ratioDailySeries } from "@/lib/valuation/ratio-ladder";
 import { toIstDateString } from "@/lib/utils/market-hours";
 import { withLiveValuationPoint } from "@/lib/valuation/provisional";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
+import type { IndustryAmfiAumPoint } from "@/lib/aum/industry-amfi-series";
 import { Pct } from "./sections";
 
 // The Industry SIP section (below SIP & Score): AMFI's monthly industry SIP
@@ -137,6 +138,16 @@ export interface SipCompareAmc {
   aumOnlyAveraging: boolean;
   extraLagDays: number;
 }
+
+/** The industry's AMFI-anchored daily AUM (the AUM Summary's Industry tab). */
+export interface SipIndustryAum {
+  points: readonly IndustryAmfiAumPoint[];
+  /** The latest AMFI month-end anchor, "YYYY-MM". */
+  lastAmfiMonth: string | null;
+}
+
+/** What the trend chart draws: industry SIP, the AMC's AUM, the industry's AUM, or a flow. */
+type Basis = "sip" | "aum" | "ind" | FlowKey;
 
 // Compare offers these two only (2026-12-07, the user's call): the Regression
 // ratio line was taken off both the SIP and the AUM YoY charts.
@@ -465,14 +476,21 @@ function OverlayChart({
 // its last N sessions against the N sessions ending a year earlier, with Mean ±1 / ±2
 // SD of the days shown; Absolute: the N-day average itself, in ₹ Cr.
 function AumMainChart({
-  amc,
+  name,
+  what,
+  historyStart,
   yoyRows,
   absRows,
   mode,
   avgDays,
   firstPossible,
 }: {
-  amc: SipCompareAmc;
+  /** Whose AUM: the AMC's name, or "Industry equity" / "Industry total". */
+  name: string;
+  /** The read-out's wording for the series, e.g. "equity AUM" or "total industry AUM". */
+  what: string;
+  /** The daily AUM history's first date. */
+  historyStart: string | null;
   yoyRows: DatedValue[];
   absRows: DatedValue[];
   mode: "abs" | "yoy";
@@ -498,7 +516,6 @@ function AumMainChart({
     }
     return firsts;
   }, [rows]);
-  const historyStart = amc.entry.aumHistory[0]?.date ?? null;
   const days = `${avgDays} trading day${avgDays === 1 ? "" : "s"}`;
   return (
     <>
@@ -520,8 +537,8 @@ function AumMainChart({
           </>
         )}
         {mode === "yoy"
-          ? `Avg daily equity AUM over the last ${days} vs the same ${days} a year earlier`
-          : `Avg daily equity AUM over the last ${days}`}
+          ? `Avg daily ${what} over the last ${days} vs the same ${days} a year earlier`
+          : `Avg daily ${what} over the last ${days}`}
         {historyStart && firstPossible && mode === "yoy" && (
           <>
             {" "}
@@ -550,7 +567,7 @@ function AumMainChart({
                     active={p.active}
                     payload={p.payload}
                     label={p.label}
-                    title={`${amc.name} AUM · ${avgDays}D avg`}
+                    title={`${name} AUM · ${avgDays}D avg`}
                     valueName={mode === "yoy" ? "YoY" : "₹ Cr"}
                     when={(key) => dayText(key)}
                     fmt={mode === "yoy" ? pctText : (v) => formatLedgerInr(v)}
@@ -714,12 +731,14 @@ function TrendPanel({
   followRange,
   allWindow,
   amc,
+  industry,
 }: {
   points: readonly MonthlyFlowPoint[];
   latest: string;
   followRange: RangeOption;
   allWindow: FitHistoryWindow | null;
   amc: SipCompareAmc | null;
+  industry: SipIndustryAum | null;
 }) {
   const [picked, setPicked] = useState<{
     range: RangeOption;
@@ -744,9 +763,23 @@ function TrendPanel({
   // Net flows added 2026-12-08 (the user's call): industry equity net flows, drawn like the SIP.
   // Bulk flows added 2026-12-08 (the user's call): equity net flows − SIP, drawn
   // exactly like net flows (YoY % blank where the year-earlier average isn't positive).
-  const [basis, setBasis] = useState<"sip" | "aum" | FlowKey>("sip");
-  const aumOn = basis === "aum" && amc !== null;
-  const flowKey: FlowKey = basis === "aum" ? "sip" : basis;
+  // Industry AUM YoY added 2026-12-10 (the user's call): the industry's
+  // AMFI-anchored daily AUM (the AUM Summary's Industry tab), drawn exactly
+  // like the AMC's, with an Equity / Total toggle (opens on Equity).
+  const [basis, setBasis] = useState<Basis>("sip");
+  const [indKind, setIndKind] = useState<"equity" | "total">("equity");
+  const indOn = basis === "ind" && !!industry && industry.points.length > 0;
+  const aumOn = (basis === "aum" && amc !== null) || indOn;
+  const flowKey: FlowKey = basis === "aum" || basis === "ind" ? "sip" : basis;
+  // The daily AUM the AUM charts use: the AMC's equity AUM, or the industry's.
+  const aumSeries = useMemo<DatedValue[] | null>(() => {
+    if (indOn && industry) return industry.points.map((p) => ({ date: p.date, value: indKind === "equity" ? p.equityCr : p.totalCr }));
+    if (basis === "aum" && amc)
+      return trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr }));
+    return null;
+  }, [indOn, industry, indKind, basis, amc]);
+  const aumName = indOn ? (indKind === "equity" ? "Industry equity" : "Industry total") : (amc?.name ?? "");
+  const aumWhat = indOn ? (indKind === "equity" ? "industry equity AUM" : "total industry AUM") : "equity AUM";
   const flowName = FLOW_NAME[flowKey];
   const flowTitle = FLOW_TITLE[flowKey];
   // The monthly charts average whole months: Avg months, typed, each chart its
@@ -840,16 +873,7 @@ function TrendPanel({
   const runningMonth = toIstDateString(new Date()).slice(0, 7);
   // AUM YoY: the AMC's N-session AUM YoY over the whole history, then from
   // the chart's first month on; its first date is the earliest the history allows.
-  const aumYoyAll = useMemo(
-    () =>
-      aumOn && amc
-        ? rollingYoy(
-            trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr })),
-            avgDays
-          )
-        : null,
-    [aumOn, amc, avgDays]
-  );
+  const aumYoyAll = useMemo(() => (aumSeries ? rollingYoy(aumSeries, avgDays) : null), [aumSeries, avgDays]);
   const aumFirstPossible = aumYoyAll?.[0]?.date ?? null;
   const aumYoy = useMemo(
     () => (aumYoyAll && windowStart ? aumYoyAll.filter((r) => r.date >= windowStart) : aumYoyAll),
@@ -857,13 +881,10 @@ function TrendPanel({
   );
   // Absolute on the AUM basis: the N-day average AUM itself, from the window's start.
   const aumAbs = useMemo(() => {
-    if (!aumOn || !amc) return null;
-    const all = rollingAverage(
-      trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr })),
-      avgDays
-    );
+    if (!aumSeries) return null;
+    const all = rollingAverage(aumSeries, avgDays);
     return windowStart ? all.filter((r) => r.date >= windowStart) : all;
-  }, [aumOn, amc, avgDays, windowStart]);
+  }, [aumSeries, avgDays, windowStart]);
   // With AUM YoY on, the AMC lines are built from far enough before the
   // window that its first session has N sessions behind it (N sessions ≈
   // 1.5N calendar days with weekends and holidays; 2N + 10 to be safe), put
@@ -928,11 +949,13 @@ function TrendPanel({
   return (
     <section className="pl-panel is-trend" aria-label="Industry SIP trend">
       <div className="pl-band">
-        {aumOn && amc ? (
+        {aumOn ? (
           <>
-            {amc.name} equity AUM · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
+            {indOn ? aumName : `${aumName} equity`} AUM · {mode === "yoy" ? "YoY growth" : "trend"}{" "}
             <span className="pl-band-unit">
-              ₹ Cr · {avgDays}-day average · daily to {amc.entry.aumHistory.at(-1) ? dayText(amc.entry.aumHistory.at(-1)!.date) : "—"}
+              ₹ Cr · {avgDays}-day average
+              {indOn && industry?.lastAmfiMonth ? ` · AMFI month-ends to ${monthLabel(industry.lastAmfiMonth)}` : ""} · daily to{" "}
+              {aumSeries?.at(-1) ? dayText(aumSeries.at(-1)!.date) : "—"}
             </span>
           </>
         ) : (
@@ -950,12 +973,15 @@ function TrendPanel({
             Chart
             <select
               value={basis}
-              onChange={(e) => setBasis(e.target.value as "sip" | "aum" | FlowKey)}
+              onChange={(e) => setBasis(e.target.value as Basis)}
               aria-label="What the trend chart shows"
             >
               <option value="sip">Industry SIP growth</option>
               <option value="aum" disabled={!amc}>
                 {amc ? amc.name : "AMC"} AUM YoY growth
+              </option>
+              <option value="ind" disabled={!industry || industry.points.length === 0}>
+                Industry AUM YoY growth
               </option>
               <option value="netflow">Industry net flows growth</option>
               <option value="bulk">Bulk flows</option>
@@ -1007,6 +1033,17 @@ function TrendPanel({
             value={mode}
             onChange={setMode}
           />
+          {basis === "ind" && (
+            <Segment
+              label="Industry AUM"
+              options={[
+                { value: "equity" as const, label: "Industry Equity" },
+                { value: "total" as const, label: "Total" },
+              ]}
+              value={indKind}
+              onChange={setIndKind}
+            />
+          )}
           {capped && range !== "all" && longerThanDataNote(range, allWindow) && (
             <span style={{ color: "#686b72", fontSize: 12 }}>{longerThanDataNote(range, allWindow)}</span>
           )}
@@ -1036,7 +1073,7 @@ function TrendPanel({
                 disabled={!amc}
                 onClick={() => setShown((s) => ({ ...s, [k]: !s[k] }))}
                 title={
-                  amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the ${aumOn ? "AUM" : flowName} chart` : "Loading the AMC's data…"
+                  amc ? `Show ${amc.name}'s ${OVERLAY_LABEL[k]} under the ${aumOn ? `${aumName} AUM` : flowName} chart` : "Loading the AMC's data…"
                 }
               >
                 <span className="is-sw" style={{ background: OVERLAY_COLOR[k] }} />
@@ -1048,7 +1085,7 @@ function TrendPanel({
               aria-pressed={gpeOn}
               disabled={!amc}
               onClick={() => setGpeOn((v) => !v)}
-              title={amc ? `Show ${aumOn ? "AUM" : flowName} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
+              title={amc ? `Show ${aumOn ? `${aumName} AUM` : flowName} YoY ÷ ${amc.name}'s PE` : "Loading the AMC's data…"}
             >
               <span className="is-sw" style={{ background: GPE_COLOR }} />
               Growth ÷ PE
@@ -1108,8 +1145,17 @@ function TrendPanel({
           )}
         </div>
       </div>
-      {aumOn && amc && aumYoy && aumAbs ? (
-        <AumMainChart amc={amc} yoyRows={aumYoy} absRows={aumAbs} mode={mode} avgDays={avgDays} firstPossible={aumFirstPossible} />
+      {aumOn && aumYoy && aumAbs ? (
+        <AumMainChart
+          name={aumName}
+          what={aumWhat}
+          historyStart={aumSeries?.[0]?.date ?? null}
+          yoyRows={aumYoy}
+          absRows={aumAbs}
+          mode={mode}
+          avgDays={avgDays}
+          firstPossible={aumFirstPossible}
+        />
       ) : (
         <>
           {mode === "yoy" && stats && current !== null && z !== null && (
@@ -1239,10 +1285,10 @@ function TrendPanel({
           ))}
       {amc && gpeOn && (
         <GrowthPeChart
-          title={`${aumOn ? "AUM YoY" : `${flowTitle} YoY`} ÷ PE · ${amc.name}`}
+          title={`${aumOn ? `${aumName} AUM YoY` : `${flowTitle} YoY`} ÷ PE · ${amc.name}`}
           what={
             aumOn
-              ? `${amc.name} AUM YoY (${avgDays}D avg, % points) ÷ TTM PE (${aumLineView === "avg" ? `${avgDays}-trading-day average` : "each day's value"}), daily`
+              ? `${aumName} AUM YoY (${avgDays}D avg, % points) ÷ ${indOn ? `${amc.name} ` : ""}TTM PE (${aumLineView === "avg" ? `${avgDays}-trading-day average` : "each day's value"}), daily`
               : `${flowTitle} YoY (${avgMonths > 1 ? `${avgMonths}M avg, ` : ""}% points${sipShift !== 0 ? `, ${flowShiftText(sipShift, flowName)}` : ""}) ÷ ${amc.name} TTM PE (${lineView === "daily" ? "each day's value, daily" : avgMonths > 1 ? `${avgMonths}-month averages` : "month averages"})`
           }
           rows={gpeRows ?? []}
@@ -1350,6 +1396,7 @@ export function IndustrySipView({
   followRange,
   allWindow,
   amc = null,
+  industry = null,
 }: {
   points: readonly MonthlyFlowPoint[] | undefined;
   /** Ratio / Regression's period, which the trend chart follows. */
@@ -1358,13 +1405,15 @@ export function IndustrySipView({
   allWindow: FitHistoryWindow | null;
   /** The selected AMC, whose lines the Compare toggles stack under the chart. */
   amc?: SipCompareAmc | null;
+  /** The industry's AMFI-anchored daily AUM (the AUM Summary's Industry tab). */
+  industry?: SipIndustryAum | null;
 }) {
   if (!points) return <p className="aa-note">Loading AMFI&apos;s industry SIP…</p>;
   if (points.length === 0) return <p className="aa-note">No industry SIP data yet.</p>;
   const latest = monthKey([...points].sort((a, b) => (a.monthEndDate < b.monthEndDate ? -1 : 1)).at(-1)!.monthEndDate);
   return (
     <div className="is-view">
-      <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} amc={amc} />
+      <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} amc={amc} industry={industry} />
       <LedgerPanel points={points} />
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI.
@@ -1376,6 +1425,9 @@ export function IndustrySipView({
         averaged over the last N trading days (the Avg days box, counted in sessions like the Ratio and Regression moving averages) against
         the N sessions ending on the same date a year earlier; the AMC lines are then put on the same N-session average, day by day, and
         Corr and R² compare them with AUM YoY over those days. It starts about a year and N sessions after the daily AUM history does.
+        Industry AUM YoY growth draws the industry&apos;s daily AUM the same way, as on the AUM Summary&apos;s Industry tab: AMFI&apos;s
+        month-end AUM with the days between moved by the NIFTY 500 (debt at the set yearly growth rate); its toggle picks equity
+        schemes or the industry total, and Compare still shows the selected AMC&apos;s lines against it.
         Industry net flows growth draws AMFI&apos;s monthly net inflow into equity-oriented schemes the same way as SIP. On both monthly
         charts, Avg months averages the last N months and compares them with the same N months a year earlier (SIP opens on 1, net flows on
         3); the PE and Ratio month averages are put on the same N months. A month whose year-earlier average isn&apos;t positive has no YoY.
