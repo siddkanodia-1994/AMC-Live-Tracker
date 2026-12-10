@@ -25,6 +25,7 @@ import type { LiveAumSnapshot } from "@/lib/aum/types";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { AumSummaryLedger, type LedgerSelectKey, type LedgerSelections } from "./aum-summary-ledger";
 import { AumPredictorSection, LivePredictorSection, PatEstimatesSection, RatioSection, RegressionSection, useFitControls, ValuationModelSection } from "./sections";
+import { TakeRateSection } from "./take-rate-section";
 import { SipScoreSection } from "./sip-score-section";
 import { PrivateEditsBar } from "./private-edits-ui";
 import { IndustrySipView } from "./industry-sip-view";
@@ -568,6 +569,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                 // The what-if, then today's live AUM through the same line.
                 <div className="aa-stack">
                   <PatEstimatesSection slug={slug} inputs={inputs} />
+                  <TakeRateSection slug={slug} />
                   <AumPredictorSection entry={entry} defaults={data?.defaults} priceIsLive={cmpIsLive} />
                   <LivePredictorSection
                     entry={entry}
