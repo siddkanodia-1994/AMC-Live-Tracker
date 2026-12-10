@@ -3,7 +3,9 @@ import {
   addDays,
   clampAvgDays,
   dailyCorrelation,
+  fitPeOnGrowth,
   growthOverPe,
+  growthPePairs,
   rollingAverage,
   rollingYoy,
   yearEarlier,
@@ -100,5 +102,32 @@ describe("growthOverPe", () => {
       ["2024-01-02", 0.1],
     ]);
     expect(growthOverPe(pe, (d) => g.get(d))).toEqual([{ date: "2024-01-01", value: 0.5 }]);
+  });
+});
+
+describe("fitPeOnGrowth", () => {
+  const pairsOf = (rows: [number, number][]) => rows.map(([growth, pe], i) => ({ date: addDays("2024-01-01", i), growth, pe }));
+
+  it("recovers an exact line PE = 0.5 × growth + 30", () => {
+    const fit = fitPeOnGrowth(pairsOf([10, 12, 15, 20, 25, 30].map((g) => [g, 0.5 * g + 30])));
+    expect(fit?.slope).toBeCloseTo(0.5, 10);
+    expect(fit?.intercept).toBeCloseTo(30, 10);
+    expect(fit?.r).toBeCloseTo(1, 10);
+    expect(fit?.n).toBe(6);
+    expect(fit?.points[0].model).toBeCloseTo(35, 10);
+  });
+
+  it("gives a negative r for a falling line and needs enough spread", () => {
+    expect(fitPeOnGrowth(pairsOf([[1, 50], [2, 48], [3, 47], [4, 44], [5, 43], [6, 40]]))!.r).toBeLessThan(-0.9);
+    expect(fitPeOnGrowth(pairsOf([[1, 50], [2, 48], [3, 47]]))).toBeNull();
+    expect(fitPeOnGrowth(pairsOf([5, 5, 5, 5, 5, 5].map((g, i) => [g, 40 + i])))).toBeNull();
+  });
+
+  it("pairs growth in % points with PE, skipping PE ≤ 0", () => {
+    const pe = [
+      { date: "2024-01-01", value: 40 },
+      { date: "2024-01-02", value: -5 },
+    ];
+    expect(growthPePairs(pe, () => 0.2)).toEqual([{ date: "2024-01-01", growth: 20, pe: 40 }]);
   });
 });

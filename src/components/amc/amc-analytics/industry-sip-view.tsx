@@ -42,7 +42,8 @@ import {
   clampAvgDays,
   dailyCorrelation,
   DEFAULT_AVG_DAYS,
-  growthOverPe,
+  fitPeOnGrowth,
+  growthPePairs,
   MAX_AVG_DAYS,
   MIN_AVG_DAYS,
   MIN_CORRELATION_DAYS,
@@ -54,6 +55,7 @@ import { toIstDateString } from "@/lib/utils/market-hours";
 import { withLiveValuationPoint } from "@/lib/valuation/provisional";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
 import { Pct } from "./sections";
+import { GrowthPeRegression } from "./growth-pe-regression";
 
 // The Industry SIP section (below SIP & Score): AMFI's monthly industry SIP
 // as a trend graph — the Summary tab's SIP Contributions Trend in the
@@ -905,22 +907,25 @@ function TrendPanel({
   // YoY drawn at each month (so a lead / lag carries through) against that
   // month's average PE (Monthly) or each day's PE (Daily).
   const gpeDaily = aumOn || lineView === "daily";
-  const gpeRows = useMemo(() => {
+  const gpePairs = useMemo(() => {
     const pe = lines.pe;
     if (!gpeOn || !pe) return null;
     if (aumOn) {
       const g = new Map((aumYoy ?? []).map((r) => [r.date, r.value]));
-      return growthOverPe(pe, (d) => g.get(d));
+      return growthPePairs(pe, (d) => g.get(d));
     }
     const sipAt = new Map(plotted.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const])));
-    if (lineView === "daily") return growthOverPe(pe, (d) => sipAt.get(d.slice(0, 7)));
+    if (lineView === "daily") return growthPePairs(pe, (d) => sipAt.get(d.slice(0, 7)));
     const peMonthly = rollMonthlyAverages(completeMonthlyAverages(pe, runningMonth), avgMonths);
     const monthRows = months.flatMap((m) => {
       const v = peMonthly.get(m);
       return v === undefined ? [] : [{ date: m, value: v }];
     });
-    return growthOverPe(monthRows, (m) => sipAt.get(m));
+    return growthPePairs(monthRows, (m) => sipAt.get(m));
   }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months, avgMonths]);
+  const gpeRows = useMemo(() => gpePairs?.map((p) => ({ date: p.date, value: p.growth / p.pe })) ?? null, [gpePairs]);
+  // PE regressed on the same growth: PE = M × YoY% + C (2026-12-10, the user's ask).
+  const gpeFit = useMemo(() => (gpePairs ? fitPeOnGrowth(gpePairs) : null), [gpePairs]);
   const overlayKeys = COMPARE_KEYS;
   const stickyTop = useSiteHeaderHeight();
   const [pinned, setPinned] = usePinnedControls();
@@ -1237,6 +1242,18 @@ function TrendPanel({
               avgMonths={avgMonths}
             />
           ))}
+      {amc && gpeOn && (
+        <GrowthPeRegression
+          amcName={amc.name}
+          growthName={aumOn ? "AUM YoY" : `${flowTitle} YoY`}
+          fit={gpeFit}
+          daily={gpeDaily}
+          when={gpeDaily ? dayText : monthLabel}
+          tick={gpeDaily ? dayLabel : monthShortLabel}
+          failed={Boolean(valuationError) && !valuation}
+          loading={!valuation && !valuationError}
+        />
+      )}
       {amc && gpeOn && (
         <GrowthPeChart
           title={`${aumOn ? "AUM YoY" : `${flowTitle} YoY`} ÷ PE · ${amc.name}`}
