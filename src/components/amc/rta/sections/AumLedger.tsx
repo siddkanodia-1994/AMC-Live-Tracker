@@ -1,3 +1,4 @@
+/* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
 // Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/AumLedger.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
 // Equity AUM ledger: the AMC tracker's per-AMC table (daily-average equity AUM by fiscal year, quarter, month

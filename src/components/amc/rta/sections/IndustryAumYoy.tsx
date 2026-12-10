@@ -517,11 +517,11 @@ export default function IndustryAumYoy({
                 Mean {view === "abs" ? `₹${inr(st.m)} Cr` : `YoY ${pct(st.m)}`}{" "}
                 · Current {view === "abs" ? `₹${inr(st.cur)} Cr` : pct(st.cur)}{" "}
                 · {z(st.z)} · {st.n} days · Avg daily {bMeta.unit} over the last{" "}
-                {n} trading days
+                {n}{" "}trading days
                 {view === "yoy"
                   ? ` vs the same ${n} trading days a year earlier`
                   : ""}{" "}
-                · starts {calc.start ? fmtLong(calc.start) : "—"} (daily AUM
+                · starts {calc.start ? fmtLong(calc.start) : "—"}{" "}(daily AUM
                 from {fmtLong(calc.dataFrom)}; days are trading days)
               </p>
             )}
@@ -544,9 +544,9 @@ export default function IndustryAumYoy({
                 Ratio · {rta}
               </p>
               <p className="text-xs text-muted-foreground">
-                Price ÷ {ma}D-avg {bMeta.unit} (
+                Price ÷ {ma}D-avg {bMeta.unit}{" "}(
                 {aumOnly ? "raw price" : `${ma}D-avg price`}, the Ratio
-                tab&apos;s toolbar) · {avgTxt} · bands: Mean ±1 / ±2 SD of the
+                tab&apos;s toolbar) · {avgTxt}{" "}· bands: Mean ±1 / ±2 SD of the
                 days shown · vs AUM YoY: {corrTxt(calc.corr.ratio)}
               </p>
               {bandLine(calc.series.ratio, (v) => v.toExponential(2))}
@@ -565,7 +565,7 @@ export default function IndustryAumYoy({
                 PE ratio · {rta}
               </p>
               <p className="text-xs text-muted-foreground">
-                TTM PE · {avgTxt} · bands: Mean ±1 / ±2 SD of the days shown ·
+                TTM PE · {avgTxt}{" "}· bands: Mean ±1 / ±2 SD of the days shown ·
                 vs AUM YoY{smooth ? ` (${n}D avg)` : ""}:{" "}
                 {corrTxt(calc.corr.pe)}
               </p>
@@ -585,7 +585,7 @@ export default function IndustryAumYoy({
                 Growth ÷ PE · {rta}
               </p>
               <p className="text-xs text-muted-foreground">
-                Industry {bMeta.l.toLowerCase()} AUM YoY (% points) ÷ {rta} TTM
+                Industry {bMeta.l.toLowerCase()} AUM YoY (% points) ÷ {rta}{" "}TTM
                 PE ({avgTxt}) · bands: Mean ±1 / ±2 SD of the days shown
               </p>
               {bandLine(calc.series.gpe, (v) => v.toFixed(2))}

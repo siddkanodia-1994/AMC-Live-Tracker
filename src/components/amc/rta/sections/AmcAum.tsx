@@ -1,5 +1,5 @@
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/AmcAum.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/AmcAum.tsx). Changes, all "port:": imports point at src/lib/rta; recharts 3.9 type notes; JSX leading spaces as {" "}.
 // AMC-wise Equity AUM: replica of the AMC tracker's Overview table (each AMC's live equity AUM, average
 // AUM this quarter vs last, exit AUM growth), grouped by the RTA that services the AMC, plus the RTA-level
 // exercise built on it: CAMS / KFintech equity AUM and share, daily and by fiscal quarter.
@@ -150,7 +150,7 @@ export default function AmcAum({ hist, company, series }: { hist: AmcHistory | n
             <p className="text-xs text-muted-foreground">
               {RTAS.map((r) => (
                 <span key={r.key} style={{ marginRight: 14 }}>
-                  <b style={{ color: COL[r.key] }}>{r.name}</b> ₹{inr(sub[r.key].live)} Cr · {pct(sub[r.key].live / indM.live)} · {qLbl} avg <Chg v={ratio(sub[r.key].avgQ, sub[r.key].avgP)} /> QoQ
+                  <b style={{ color: COL[r.key] }}>{r.name}</b> ₹{inr(sub[r.key].live)} Cr · {pct(sub[r.key].live / indM.live)} · {qLbl} avg <Chg v={ratio(sub[r.key].avgQ, sub[r.key].avgP)} />{" "}QoQ
                 </span>
               ))}
               <span>synced {new Date(hist.syncedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}</span>
@@ -261,7 +261,11 @@ export default function AmcAum({ hist, company, series }: { hist: AmcHistory | n
               <CartesianGrid stroke="#ccc" vertical={false} />
               <XAxis dataKey="d" tickFormatter={fmtShort} tick={{ fill: "#666", fontSize: 11 }} minTickGap={40} />
               <YAxis tick={{ fill: "#666", fontSize: 11 }} width={44} domain={["auto", "auto"]} tickFormatter={(v) => `${Number(v).toFixed(1)}%`} />
-              <Tooltip labelFormatter={(l) => fmtLong(String(l))} formatter={(v: number, n) => [`${v.toFixed(2)}%`, n === "bu" ? "AMC-wise" : "Reported (equity AAUM)"]} />
+              <Tooltip
+                labelFormatter={(l) => fmtLong(String(l))}
+                // @ts-expect-error -- port: recharts 3.9 types `value` as ValueType | undefined; the old site's (recharts 2.15) formatter is kept verbatim
+                formatter={(v: number, n) => [`${v.toFixed(2)}%`, n === "bu" ? "AMC-wise" : "Reported (equity AAUM)"]}
+              />
               <Line dataKey="bu" stroke={COL.CAMS} strokeWidth={2.5} dot={false} isAnimationActive={false} />
               <Line dataKey="rep" stroke="#4b5563" strokeWidth={1.5} strokeDasharray="6 4" dot={false} type="stepAfter" isAnimationActive={false} />
             </LineChart>
@@ -284,7 +288,11 @@ export default function AmcAum({ hist, company, series }: { hist: AmcHistory | n
               <CartesianGrid stroke="#ccc" vertical={false} />
               <XAxis dataKey="d" ticks={ticks} tickFormatter={fmtMonYY} tick={{ fill: "#666", fontSize: 11 }} interval={0} />
               <YAxis tick={{ fill: "#666", fontSize: 11 }} width={44} domain={["auto", "auto"]} tickFormatter={(v) => Number(v).toFixed(1)} />
-              <Tooltip labelFormatter={(l) => fmtLong(String(l))} formatter={(v: number) => [`₹${v.toFixed(2)} lakh Cr`, "Equity AUM"]} />
+              <Tooltip
+                labelFormatter={(l) => fmtLong(String(l))}
+                // @ts-expect-error -- port: recharts 3.9 types `value` as ValueType | undefined; the old site's (recharts 2.15) formatter is kept verbatim
+                formatter={(v: number) => [`₹${v.toFixed(2)} lakh Cr`, "Equity AUM"]}
+              />
               {aumRows.some((r) => !r.bu) && aumRows.some((r) => r.bu) && (
                 <ReferenceLine x={series.from} stroke="#999" strokeDasharray="4 4" label={{ value: "AMC-wise from here", fontSize: 11, fill: "#666", position: "insideTopLeft" }} />
               )}
