@@ -300,7 +300,7 @@ export default function Predictor({
         </div>
         <p className="aa-note" style={{ padding: "8px 12px 12px" }}>
           TTM average = mean of the daily modelled industry {basisUnit} over the last 365 days ({ttm.length} sessions, {ttm[0]?.d ?? "—"} to {lastD ?? "—"}); it
-          follows the AUM switch at the top. Total excludes liquid and overnight funds, so yields are higher than ones quoted on all AUM. TTM MF revenue is
+          follows the AUM switch at the top. Total includes liquid and overnight funds (with the rest of debt); it leaves out nothing AMFI counts except domestic fund of funds. TTM MF revenue is
           CAMS&apos;s asset-based MF revenue and KFintech&apos;s MF Solutions revenue (last four quarters). Type the CAMS share; KFintech is 100 − CAMS.{" "}
           <b>Save</b>{" "}stores the share, revenues and opex for everyone.
         </p>

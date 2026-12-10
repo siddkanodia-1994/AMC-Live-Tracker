@@ -65,6 +65,17 @@ export const AMC_RTA: Record<string, AmcRta> = {
   "zerodha-mutual-fund": { rta: "CAMS", source: "AMFI", url: amfi(77), confidence: "high", note: "Zerodha CASE" },
   "unifi-mutual-fund": { rta: "CAMS", source: "AMFI", url: amfi(79), confidence: "high" },
   "alphagrep-mutual-fund": { rta: "CAMS", source: "AMFI", url: amfi(86), confidence: "high" },
+  // Names used in the AMC tracker's history: a renamed house, and SIF brands (assumed on the parent AMC's RTA)
+  "zerodha-case-mutual-fund": { rta: "CAMS", source: "AMFI", url: amfi(77), confidence: "high", note: "Zerodha CASE (tracker history name)" },
+  "360-one-dynasif": { rta: "CAMS", source: "Parent AMC", confidence: "medium", note: "SIF of 360 ONE MF" },
+  "bandhan-arudha-sif": { rta: "CAMS", source: "Parent AMC", confidence: "medium", note: "SIF of Bandhan MF" },
+  "edelweiss-altiva-sif": { rta: "KFINTECH", source: "Parent AMC", confidence: "medium", note: "SIF of Edelweiss MF" },
+  "icici-pru-isif": { rta: "CAMS", source: "Parent AMC", confidence: "medium", note: "SIF of ICICI Prudential MF" },
+  "iti-diviniti-sif": { rta: "KFINTECH", source: "Parent AMC", confidence: "medium", note: "SIF of ITI MF" },
+  "quant-qsif": { rta: "KFINTECH", source: "Parent AMC", confidence: "medium", note: "SIF of Quant MF" },
+  "titanium-sif": { rta: "CAMS", source: "Parent AMC", confidence: "medium", note: "SIF of Tata MF" },
+  "union-arthaya-sif": { rta: "CAMS", source: "Parent AMC", confidence: "medium", note: "SIF of Union MF" },
+  "wealth-company-wsif": { rta: "KFINTECH", source: "Parent AMC", confidence: "medium", note: "SIF of The Wealth Company MF" },
 };
 
 /** RTA equity AUM market share as reported (KFin take-rate model, Sep-26 equity share; CAMS = 100% − KFintech). */

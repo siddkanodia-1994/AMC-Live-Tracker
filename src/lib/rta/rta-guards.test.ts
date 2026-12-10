@@ -29,7 +29,7 @@ describe("RTA guards", () => {
 
   it("never writes Supabase itself: every Save goes through the RTA site's own endpoint", () => {
     const live = sources.filter(({ p }) => !DEAD.includes(p));
-    const writers = live.filter(({ s }) => /\.(insert|update|upsert|delete)\(/.test(s.replace(/\b(next|set|map|seen|subs)\.delete\(/g, ""))).map(({ p }) => p);
+    const writers = live.filter(({ s }) => /\.(insert|update|upsert|delete)\(/.test(s.replace(/\b(next|set|map|seen|subs|n)\.delete\(/g, ""))).map(({ p }) => p);
     expect(writers).toEqual([]);
     // Nothing reaches the secret-key client or the rebuild any more.
     expect(live.filter(({ s }) => /server\/supabase"|\/rebuildAum"|supabaseAdmin|RTA_SUPABASE_SECRET_KEY/.test(s)).map(({ p }) => p)).toEqual([]);

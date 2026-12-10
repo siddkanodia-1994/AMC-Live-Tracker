@@ -214,7 +214,7 @@ export default function MarketShare({ company: c, camsShare, aum }: { company: R
                 <b>{live.p.label} (estimate).</b> {last.label}{" "}reported AAUM × the change in the dashboard&apos;s daily industry total AUM (same
                 series as AUM Summary; live today in market hours): quarter-to-date average ÷ {last.label} average = {((live.g - 1) * 100).toFixed(1)}%
                 so far. Applied to the industry and to CAMS; KFintech = industry − CAMS. Shares are held at {last.label}{" "}(they can&apos;t be observed
-                live), and liquid and overnight funds, which that series leaves out, are assumed to move with the rest. Replaced by reported figures
+                live). Replaced by reported figures
                 once AMFI and the companies publish the quarter.
               </li>
             )}

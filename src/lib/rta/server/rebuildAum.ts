@@ -1,6 +1,6 @@
 import "server-only";
 import { dropRtaCache } from "./payload-cache";
-import { buildAumDaily, type AumAnchor, type IndexClose } from "../aumModel";
+import { buildAumDaily, type IndexClose } from "../aumModel";
 import { logOp, supabaseAdmin } from "./supabase";
 
 export const NIFTY500_KEY = "NIFTY500";
@@ -21,19 +21,19 @@ export async function getDebtRate(): Promise<number> {
   return Number.isFinite(v) ? v : 0.07;
 }
 
-/** Recompute industry_aum_daily from anchors + NIFTY 500 closes + the debt growth rate. */
+/** Recompute industry_aum_daily from AMFI month-end anchors + NIFTY 500 closes + the debt growth rate. */
 export async function rebuildAum(trigger: string) {
   const sb = supabaseAdmin();
   const [anchors, closes, rate] = await Promise.all([
-    all<AumAnchor>((f, t) => sb.from("aum_anchors").select("month,ex_debt,debt_core,equity,hybrid,solution_oriented").order("month").range(f, t)),
+    all<Record<string, unknown>>((f, t) => sb.from("aum_anchors").select("month,ex_debt,debt_total,equity,hybrid,solution_oriented").order("month").range(f, t)),
     all<IndexClose>((f, t) => sb.from("index_closes").select("d,close").eq("index_key", NIFTY500_KEY).order("d").range(f, t)),
     getDebtRate(),
   ]);
   const b = buildAumDaily(
     anchors.map((a) => ({
-      month: a.month,
+      month: String(a.month),
       ex_debt: Number(a.ex_debt),
-      debt_core: Number(a.debt_core),
+      debt: Number(a.debt_total),
       equity: Number(a.equity),
       hybrid: Number(a.hybrid),
       solution_oriented: Number(a.solution_oriented),

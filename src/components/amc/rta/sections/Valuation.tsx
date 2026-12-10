@@ -6,10 +6,10 @@ import KfinSotpPanel from "./KfinSotp";
 import { useEffect, useMemo, useState, type SetStateAction } from "react";
 import type { Dataset, Joined } from "@/lib/rta/data";
 import { computeFit } from "@/lib/rta/fit";
-import { blankBroker, MAX_BROKERS, sameValuation, SD_BASES, SD_SPREADS, sdLevelsText, sdText, sdTrio, TARGET_YEARS, type SdLevels, type Broker, type SavedValuation, type TargetYear, type Trio, type ValInputs, type ValMethods, type ValuationConfig, type ValWeights } from "@/lib/rta/valuation";
-import { fmtShort, inr, mean, rangeStart, sd, type Range } from "@/lib/rta/stats";
+import { blankBroker, effWeights, MAX_BROKERS, sameValuation, SD_BASES, SD_SPREADS, sdLevelsText, sdText, sdTrio, TARGET_YEARS, TODAY_CUSTOM, type FitMode, type SdLevels, type WeightsDefault, type Broker, type SavedValuation, type TargetYear, type Trio, type ValInputs, type ValMethods, type ValuationConfig, type ValWeights } from "@/lib/rta/valuation";
+import { fmtLong, fmtShort, inr, mean, parseD, RANGE_LABEL, rangeStart, sd, type Range } from "@/lib/rta/stats";
 import { BAND_COLORS, BandChart } from "../charts";
-import { Band, Chg, RangeButtons, Seg } from "../ui";
+import { Band, Chg, Info, RangeButtons, Seg } from "../ui";
 
 type Inputs = ValInputs;
 type TrioKey = "pe" | "ps" | "pat" | "rev" | "pat29" | "rev29" | "pat30" | "rev30";
@@ -24,10 +24,19 @@ const TODAY_OPTS = [
   { v: 5, l: "5D avg" },
   { v: 10, l: "10D avg" },
   { v: 20, l: "20D avg" },
+  { v: 45, l: "45D avg" },
+  { v: TODAY_CUSTOM, l: "Custom" },
 ];
+const FIT_MODES: { v: FitMode; l: string }[] = [
+  { v: "fit", l: "Best fit model" },
+  { v: "model", l: "Model SD" },
+];
+/** "3Y", "Since Jan-23" or "From 1 Dec 2023 · 3.0Y" */
+const periodText = (range: Range, from: string | null, last: string) =>
+  from ? `From ${fmtLong(from)} · ${((parseD(last).getTime() - parseD(from).getTime()) / (365.25 * 864e5)).toFixed(1)}Y` : RANGE_LABEL[range];
 
-function bandStats(ds: Dataset, key: "pe" | "ps", range: Range) {
-  const start = rangeStart(ds.asOf, range);
+function bandStats(ds: Dataset, key: "pe" | "ps", range: Range, from: string | null) {
+  const start = from ?? rangeStart(ds.asOf, range);
   const data = ds.prices.filter((p) => p[key] != null && (!start || p.d >= start)).map((p) => ({ d: p.d, v: p[key] as number }));
   const vs = data.map((x) => x.v);
   const m = mean(vs), s = sd(vs);
@@ -54,7 +63,15 @@ export default function Valuation({
   sdDefSaved,
   setSdDef,
   onSdDefSaved,
+  wDef,
+  wDefSaved,
+  setWDef,
+  onWDefSaved,
 }: {
+  wDef: WeightsDefault; // shared default weights (working copy)
+  wDefSaved: WeightsDefault;
+  setWDef: (w: WeightsDefault) => void;
+  onWDefSaved: (w: WeightsDefault) => void;
   sdDef: SdLevels; // shared default SD levels (working copy)
   sdDefSaved: SdLevels;
   setSdDef: (l: SdLevels) => void;
@@ -76,16 +93,36 @@ export default function Valuation({
   const ttmRev = last.ps ? last.mcap / last.ps : null;
 
   const bandRange = cfg.bandRange;
+  const bandFrom = cfg.bandFrom;
   const setBandRange = (r: Range) => setCfg((c) => ({ ...c, bandRange: r }));
+  const bandTxt = periodText(bandRange, bandFrom, ds.asOf);
   const inp = cfg.inputs;
   const setInp = (v: SetStateAction<Inputs>) => setCfg((c) => ({ ...c, inputs: apply(v, c.inputs) }));
-  const w = cfg.weights;
-  const setW = (v: SetStateAction<Weights>) => setCfg((c) => ({ ...c, weights: apply(v, c.weights) }));
+  // Weights (AMC dashboard framework): this RTA's own, else the shared default; India P/E is always this RTA's
+  const w = effWeights(cfg, wDef);
+  const [wMode, setWMode] = useState<"own" | "all">("own");
+  const shownW: Weights = wMode === "own" ? w : { ...wDef, core: w.core };
+  const setWeight = (k: keyof Weights, v: number) => {
+    if (k === "core") return setCfg((c) => ({ ...c, weights: { ...c.weights, core: v } }));
+    if (wMode === "all") return setWDef({ ...wDef, [k]: v });
+    setCfg((c) => ({ ...c, weightsOwn: true, weights: { ...effWeights(c, wDef), [k]: v } }));
+  };
+  const wDefDirty = (Object.keys(wDef) as (keyof WeightsDefault)[]).some((k) => wDef[k] !== wDefSaved[k]);
   const ms = cfg.methods;
   const setMs = (v: SetStateAction<MethodSettings>) => setCfg((c) => ({ ...c, methods: apply(v, c.methods) }));
+  // Ratio and Best fit share one Period / History AUM avg / Today's AUM: write both sets of fields together
+  const setShared = (p: { range?: Range; ma?: number; today?: number }) =>
+    setMs((m) => ({
+      ...m,
+      ...(p.range ? { ratioRange: p.range, fitRange: p.range } : {}),
+      ...(p.ma ? { ratioMa: p.ma, fitMa: p.ma } : {}),
+      ...(p.today !== undefined ? { ratioToday: p.today, fitToday: p.today } : {}),
+    }));
+  const periodTxt = periodText(ms.ratioRange, ms.from, ds.asOf);
   // SD levels (AMC dashboard framework): this RTA's own, else the shared default
   const sdDefDirty = sdDef.base !== sdDefSaved.base || sdDef.spread !== sdDefSaved.spread;
-  const dirty = !sameValuation(cfg, saved) || sdDefDirty;
+  const dirty = !sameValuation(cfg, saved) || sdDefDirty || wDefDirty;
+  const rtaName = ds.company.key === "KFINTECH" ? "KFintech" : "CAMS";
   const lv = cfg.sdOwn ?? sdDef;
   const [kBear, kBase, kBull] = sdTrio(lv);
   const ks = [kBear, kBase, kBull];
@@ -96,16 +133,21 @@ export default function Valuation({
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const cfgKey = JSON.stringify(cfg);
-  useEffect(() => setSaveMsg(null), [cfgKey, sdDef]);
+  useEffect(() => setSaveMsg(null), [cfgKey, sdDef, wDef]);
   async function save() {
     setSaving(true);
     setSaveMsg(null);
     try {
-      const r = await fetch("/api/rta/valuation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ company: ds.company.key, config: cfg, ...(sdDefDirty ? { sdDefault: sdDef } : {}) }) });
+      const r = await fetch("/api/rta/valuation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ company: ds.company.key, config: cfg, ...(sdDefDirty ? { sdDefault: sdDef } : {}), ...(wDefDirty ? { weightsDefault: wDef } : {}) }),
+      });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error ?? "Save failed");
       onSaved(j as SavedValuation);
       if (j.sdDefault) onSdDefSaved(j.sdDefault as SdLevels);
+      if (j.weightsDefault) onWDefSaved(j.weightsDefault as WeightsDefault);
       setSaveMsg("Saved for everyone");
     } catch (e) {
       setSaveMsg(e instanceof Error ? e.message : "Save failed");
@@ -116,8 +158,8 @@ export default function Valuation({
   const savedAtTxt = saved.savedAt
     ? new Date(saved.savedAt).toLocaleString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
     : null;
-  const peBand = useMemo(() => bandStats(ds, "pe", bandRange), [ds, bandRange]);
-  const psBand = useMemo(() => bandStats(ds, "ps", bandRange), [ds, bandRange]);
+  const peBand = useMemo(() => bandStats(ds, "pe", bandRange, bandFrom), [ds, bandRange, bandFrom]);
+  const psBand = useMemo(() => bandStats(ds, "ps", bandRange, bandFrom), [ds, bandRange, bandFrom]);
 
   // Target year: FY28 (default), FY29 or FY30. Each year keeps its own PAT / revenue estimates.
   const year = inp.year;
@@ -153,34 +195,88 @@ export default function Valuation({
   const peT = peX.map((x, i) => (eps[i] ? eps[i]! * x : null));
   const psT = psX.map((x, i) => (rps[i] ? rps[i]! * x : null));
 
-  // Ratio and best-fit methods
+  // Ratio and Best fit: one fit over the shared Period and History AUM avg
   const aums = all.map((r) => r.aum);
-  const todayAum = (n: number) => (n === 0 ? aums[aums.length - 1] : mean(aums.slice(-n)));
-  const rFit = useMemo(() => computeFit(all, { range: ms.ratioRange, ma: ms.ratioMa, aumOnly: true, corr: "levels" }), [all, ms.ratioRange, ms.ratioMa]);
-  const bFit = useMemo(() => computeFit(all, { range: ms.fitRange, ma: ms.fitMa, aumOnly: true, corr: "levels" }), [all, ms.fitRange, ms.fitMa]);
-  const rAum = todayAum(ms.ratioToday);
-  const bAum = todayAum(ms.fitToday);
-  const ratioT = rFit ? ks.map((k) => (rFit.ratioMean + k * rFit.ratioSd) * rAum) : [null, null, null];
-  const fitT = bFit ? [0.9, 1, 1.1].map((k) => bFit.a + bFit.b * bAum * k) : [null, null, null];
+  const lastAum = aums[aums.length - 1];
+  const todayAum = (n: number) => (n === TODAY_CUSTOM ? (ms.todayAum ?? lastAum) : n === 0 ? lastAum : mean(aums.slice(-n)));
+  const fit = useMemo(() => computeFit(all, { range: ms.ratioRange, from: ms.from, ma: ms.ratioMa, aumOnly: true, corr: "levels" }), [all, ms.ratioRange, ms.from, ms.ratioMa]);
+  const aumNow = todayAum(ms.ratioToday);
+  const todayTxt = ms.ratioToday === TODAY_CUSTOM ? "custom AUM" : ms.ratioToday === 0 ? "last-close AUM" : `${ms.ratioToday}D-avg AUM`;
+  const ratioT = fit ? ks.map((k) => (fit.ratioMean + k * fit.ratioSd) * aumNow) : [null, null, null];
+  // Best fit: Best fit model = regression target × (1 + k × SD%); Model SD = (mean + k·SD of price ÷ line) × the line's latest value
+  const fitTarget = fit ? fit.a + fit.b * aumNow : null;
+  const sdPctAuto = fit ? fit.mrSd * 100 : null;
+  const sdPct = ms.fitSdPct ?? sdPctAuto;
+  const fitT =
+    !fit || fitTarget == null
+      ? [null, null, null]
+      : ms.fitMode === "model"
+        ? ks.map((k) => (fit.mrMean + k * fit.mrSd) * fit.modelNow)
+        : ks.map((k) => (sdPct == null ? null : fitTarget * (1 + (k * sdPct) / 100)));
   const pe27 = peT.map((v) => (v == null ? null : disc(v)));
   const ps27 = psT.map((v) => (v == null ? null : disc(v)));
 
   const discTxt = `${inp.dYr}% a year × ${yrsTo27} year${yrsTo27 > 1 ? "s" : ""}`;
-  const methods: { key: keyof Weights; name: string; note: string; vals: (number | null)[] }[] = [
+  const lvTxt = sdLevelsText(lv);
+  const multTxt = (x: number[]) => `${x.map((v) => v.toFixed(1)).join(" / ")}x`;
+  const typedTxt = (t: (number | null)[]) => (t.some((v) => v != null) ? " (typed values override the band)" : "");
+  type Method = { key: keyof Weights; name: string; sub: string; info: [string, React.ReactNode][]; vals: (number | null)[] };
+  const methods: Method[] = [
     {
       key: "ratio",
       name: "Ratio",
-      note: `Price ÷ ${ms.ratioMa}D-avg industry ${basisUnit} (${ms.ratioRange}, ${rFit?.n ?? 0} sessions): ${sdLevelsText(lv)} × today's AUM (₹${inr(rAum)} Cr)`,
+      sub: `${periodTxt} · ${fit?.n ?? 0} sessions`,
+      info: [
+        ["Ratio", `Share price ÷ ${ms.ratioMa}D-avg ${basisUnit}`],
+        ["Period", `${periodTxt} · ${fit?.n ?? 0} sessions`],
+        ["Bear / Base / Bull", `The mean ratio at ${lvTxt}`],
+        ["Multiplied by", `Today's ${todayTxt}, ₹${inr(aumNow)} Cr`],
+      ],
       vals: ratioT,
     },
     {
       key: "fit",
       name: "Best fit line",
-      note: `Line fitted on ${ms.fitRange} with ${ms.fitMa}D-avg AUM (R² ${bFit ? bFit.r2Levels.toFixed(2) : "—"}, ${bFit?.n ?? 0} sessions), read at today's AUM (₹${inr(bAum)} Cr) −10% / as is / +10%`,
+      sub: `R² ${fit ? fit.r2Levels.toFixed(2) : "—"} · ${ms.fitMode === "model" ? "Model SD" : `SD ${sdPct == null ? "—" : sdPct.toFixed(2)}%`}`,
+      info:
+        ms.fitMode === "model"
+          ? [
+              ["Line", `Share price vs ${ms.ratioMa}D-avg AUM, fitted on ${periodTxt}`],
+              ["Fit", `R² ${fit ? fit.r2Levels.toFixed(2) : "—"} · ${fit?.n ?? 0} sessions`],
+              ["Bear / Base / Bull", `Share price ÷ Model at ${lvTxt} (Model SD)`],
+              ["Multiplied by", `Today's model value, ₹${inr(fit?.modelNow)}`],
+            ]
+          : [
+              ["Line", `Share price vs ${ms.ratioMa}D-avg AUM, fitted on ${periodTxt}`],
+              ["Fit", `R² ${fit ? fit.r2Levels.toFixed(2) : "—"} · ${fit?.n ?? 0} sessions`],
+              ["Regression target", `The line at today's ${todayTxt} (₹${inr(aumNow)} Cr): ₹${inr(fitTarget)}`],
+              ["SD %", `${sdPct == null ? "—" : sdPct.toFixed(2)}%, ${ms.fitSdPct != null ? "typed" : "1 SD of Share price ÷ Best fit"}`],
+              ["Bear / Base / Bull", `Target × (1 + SD level × SD %), at ${lvTxt}`],
+            ],
       vals: fitT,
     },
-    { key: "pe", name: "PE", note: `${fy}E PAT × target PE ÷ shares, discounted to FY27 (${discTxt})`, vals: pe27 },
-    { key: "ps", name: "Mcap / Sales", note: `${fy}E revenue × Mcap / Sales ÷ shares, discounted to FY27 (${discTxt})`, vals: ps27 },
+    {
+      key: "pe",
+      name: "PE",
+      sub: multTxt(peX),
+      info: [
+        ["Formula", `${fy}E PAT × target PE ÷ shares`],
+        ["Target PE", `Chart band ${lvTxt} over ${bandTxt}: ${multTxt(peBandDef)}${typedTxt(inp.pe)}`],
+        ["Discounted", `To FY27 at ${discTxt}`],
+      ],
+      vals: pe27,
+    },
+    {
+      key: "ps",
+      name: "Mcap / Sales",
+      sub: multTxt(psX),
+      info: [
+        ["Formula", `${fy}E revenue × Mcap / Sales ÷ shares`],
+        ["Multiple", `Chart band ${lvTxt} over ${bandTxt}: ${multTxt(psBandDef)}${typedTxt(inp.ps)}`],
+        ["Discounted", `To FY27 at ${discTxt}`],
+      ],
+      vals: ps27,
+    },
   ];
   // KFintech sum of the parts: India PAT from the build (AUM growth × yield compression, India opex) × India P/E + net cash,
   // discounted to FY27 like the PE method; International (static revenue × EV / Sales) is the ++ line outside the average.
@@ -200,7 +296,13 @@ export default function Valuation({
     methods.push({
       key: "core",
       name: "India P/E (MF RTA + Issuer)",
-      note: `${fy}E India PAT ₹${inr(corePat)} Cr from the sum-of-the-parts build × India P/E + net cash ₹${inr(netCash)} Cr, ÷ shares, discounted to FY27 (${discTxt}); international outside`,
+      sub: multTxt(corePeX),
+      info: [
+        ["Formula", `${fy}E India PAT × India P/E + net cash, ÷ shares`],
+        ["India PAT", `₹${inr(corePat)} Cr from the sum-of-the-parts build`],
+        ["Net cash", `₹${inr(netCash)} Cr`],
+        ["Discounted", `To FY27 at ${discTxt}; international is the ++ line, outside the average`],
+      ],
       vals: coreT,
     });
   }
@@ -373,7 +475,7 @@ export default function Valuation({
   const Bands = ({ b, label }: { b: ReturnType<typeof bandStats>; label: string }) => (
     <div className="space-y-2 rounded-lg border bg-card p-4">
       <p className="text-center text-sm text-foreground/80">
-        {ds.company.name} | {label} – {bandRange === "All" ? "since listing" : bandRange === "Jan-23" ? "since Jan-23" : `last ${bandRange}`} ({fmtShort(b.start)} to {fmtShort(ds.asOf)})
+        {ds.company.name} | {label} – {bandFrom ? bandTxt.toLowerCase() : bandRange === "All" ? "since listing" : bandRange === "Jan-23" ? "since Jan-23" : `last ${bandRange}`} ({fmtShort(b.start)} to {fmtShort(ds.asOf)})
       </p>
       <div className="flex flex-wrap justify-center gap-1.5">
         <span className="rounded-full px-2.5 py-0.5 text-xs tabular-nums text-white" style={{ backgroundColor: "rgb(31, 42, 92)" }}>
@@ -416,15 +518,6 @@ export default function Valuation({
     </div>
   );
 
-  const todaySel = (val: number, on: (v: number) => void, aria: string) => (
-    <select className="vm-sel" aria-label={aria} value={val} onChange={(e) => on(Number(e.target.value))}>
-      {TODAY_OPTS.map((o) => (
-        <option key={o.v} value={o.v}>
-          {o.l}
-        </option>
-      ))}
-    </select>
-  );
 
   return (
     <>
@@ -499,7 +592,7 @@ export default function Valuation({
               {fromModel.rev && <>; revenue from the Annual Predictor (₹{inr(proj?.rev)} Cr)</>}
             </>
           )}{" "}
-          until typed; clear a typed Base to go back to it. Grey PE and Mcap / Sales multiples are the chart band ({bandRange}) at the SD levels set in Target Price ({sdLevelsText(lv)}); type to override, clear to go back to the
+          until typed; clear a typed Base to go back to it. Grey PE and Mcap / Sales multiples are the chart band ({bandTxt}) at the SD levels set in Target Price ({sdLevelsText(lv)}); type to override, clear to go back to the
           band. Upsides use the last close.
         </p>
       </section>
@@ -745,7 +838,12 @@ export default function Valuation({
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="text-[10px] font-bold tracking-wide text-muted-foreground uppercase">Valuation range</span>
-                <RangeButtons value={bandRange} onChange={setBandRange} label="Valuation range" />
+                <RangeButtons
+                  value={bandRange}
+                  onChange={setBandRange}
+                  label="Valuation range"
+                  from={{ value: bandFrom, set: (d) => setCfg((c) => ({ ...c, bandFrom: d })), max: ds.asOf }}
+                />
               </div>
             </div>
           </div>
@@ -779,10 +877,16 @@ export default function Valuation({
                 <tr key={m.key}>
                   <th scope="row">
                     <b>{m.name}</b>
-                    <small>{m.note}</small>
+                    <Info label={m.name} rows={m.info} />
+                    <span className="vm-sub">{m.sub}</span>
                   </th>
                   <td className="vm-wcol">
-                    <select className="vm-sel vm-w" aria-label={`${m.name} weight`} value={w[m.key]} onChange={(e) => setW((p) => ({ ...p, [m.key]: Number(e.target.value) }))}>
+                    <select
+                      className="vm-sel vm-w"
+                      aria-label={`${m.name} weight${m.key !== "core" && wMode === "all" ? " (default for all RTAs)" : ""}`}
+                      value={shownW[m.key]}
+                      onChange={(e) => setWeight(m.key, Number(e.target.value))}
+                    >
                       {WEIGHT_OPTS.map((o) => (
                         <option key={o} value={o}>
                           {o}%
@@ -801,9 +905,14 @@ export default function Valuation({
               <tr className="vm-avg">
                 <th scope="row">
                   <b>Weighted average</b>
-                  <small>
-                    Ratio {w.ratio}% · Best fit line {w.fit}% · PE {w.pe}% · Mcap / Sales {w.ps}%{sotp ? ` · India P/E ${w.core}%` : ""}
-                  </small>
+                  <Info
+                    label="Weighted average"
+                    rows={[
+                      ["Weights used", `Ratio ${w.ratio}% · Best fit line ${w.fit}% · PE ${w.pe}% · Mcap / Sales ${w.ps}%${sotp ? ` · India P/E ${w.core}%` : ""}`],
+                      ["Rule", "A method with no value is left out; the others are scaled up to 100%"],
+                    ]}
+                  />
+                  <span className="vm-sub">{cfg.weightsOwn ? `${rtaName}'s own weights` : "Default weights"}</span>
                 </th>
                 <td className="vm-wcol">
                   <span className={`vm-total ${wTotal === 100 ? "vm-total--ok" : "vm-total--off"}`}>{wTotal}%</span>
@@ -819,10 +928,15 @@ export default function Valuation({
                 <tr>
                   <th scope="row">
                     <b>++ International (upside, not in the average)</b>
-                    <small>
-                      {fy}E international revenue ₹{inr(build.intl.find((r) => r.fy === year)!.rev)} Cr (TTM ₹{inr(build.intlBase)} Cr growing{" "}
-                      {inp.build.intlG}% a year) × {inp.build.intlEvs}x EV / Sales = ₹{inr(intlVal)}{" "}Cr, ÷ shares, discounted to FY27.
-                    </small>
+                    <Info
+                      label="International"
+                      rows={[
+                        ["Revenue", `${fy}E ₹${inr(build.intl.find((r) => r.fy === year)!.rev)} Cr (TTM ₹${inr(build.intlBase)} Cr growing ${inp.build.intlG}% a year)`],
+                        ["Value", `× ${inp.build.intlEvs}x EV / Sales = ₹${inr(intlVal)} Cr, ÷ shares`],
+                        ["Discounted", `To FY27 at ${discTxt}`],
+                      ]}
+                    />
+                    <span className="vm-sub">{inp.build.intlEvs}x EV / Sales · not in the average</span>
                   </th>
                   <td className="vm-wcol" />
                   {intlT.map((v, i) => (
@@ -855,13 +969,14 @@ export default function Valuation({
               </tr>
               <tr>
                 <th scope="row">
-                  Apply to <small>this RTA&apos;s own levels, or the default the others follow</small>
+                  Apply to
+                  <Info label="Apply to" rows="Whether a change here sets this RTA's own SD levels, or the default that every RTA without its own levels follows." />
                 </th>
                 <td colSpan={3}>
                   <div className="vm-seg" role="group" aria-label="SD levels apply to">
                     {(
                       [
-                        ["own", ds.company.key === "KFINTECH" ? "KFintech" : "CAMS"],
+                        ["own", rtaName],
                         ["all", "All RTAs (default)"],
                       ] as const
                     ).map(([v, l]) => (
@@ -874,7 +989,8 @@ export default function Valuation({
               </tr>
               <tr>
                 <th scope="row">
-                  Base <small>SD from the mean</small>
+                  Base
+                  <Info label="Base" rows="How many SD from the mean the Base case sits." />
                 </th>
                 <td colSpan={3}>
                   <select className="vm-sel" aria-label="Base SD level" value={shown.base} onChange={(e) => setLevels({ base: Number(e.target.value) })}>
@@ -888,7 +1004,8 @@ export default function Valuation({
               </tr>
               <tr>
                 <th scope="row">
-                  Bear / Bull <small>± SD around Base</small>
+                  Bear / Bull
+                  <Info label="Bear / Bull" rows={`How far Bear and Bull sit either side of Base, in SD. Now: ${sdLevelsText(shown)}.`} />
                 </th>
                 <td colSpan={3}>
                   <select className="vm-sel" aria-label="Bear / Bull spread (SD)" value={shown.spread} onChange={(e) => setLevels({ spread: Number(e.target.value) })}>
@@ -906,11 +1023,14 @@ export default function Valuation({
                   <small>
                     {sdMode === "own"
                       ? cfg.sdOwn
-                        ? `${ds.company.key === "KFINTECH" ? "KFintech" : "CAMS"} has its own levels (${sdLevelsText(cfg.sdOwn)}); the default is ${sdLevelsText(sdDef)}. `
-                        : `${ds.company.key === "KFINTECH" ? "KFintech" : "CAMS"} follows the default (${sdLevelsText(sdDef)}); changing the levels here gives it its own. `
-                      : `The default for every RTA without its own levels (${sdLevelsText(sdDef)}). `}
-                    Applies to the Ratio method and the grey PE / Mcap / Sales multiples; Best fit stays at today&apos;s AUM −10% / as is / +10%. Saved for everyone with Save.
+                        ? `${rtaName}: own levels (${sdLevelsText(cfg.sdOwn)}) · default ${sdLevelsText(sdDef)}`
+                        : `${rtaName} follows the default (${sdLevelsText(sdDef)}); changing the levels here gives it its own`
+                      : `The default for every RTA without its own levels (${sdLevelsText(sdDef)})`}
                   </small>
+                  <Info
+                    label="SD levels"
+                    rows="Applies to every method: the Ratio's mean ratio, Best fit's Bear / Base / Bull and the grey PE / Mcap / Sales multiples. Saved for everyone with Save."
+                  />
                   {sdMode === "own" && cfg.sdOwn && (
                     <>
                       {" "}
@@ -922,36 +1042,130 @@ export default function Valuation({
                 </td>
               </tr>
               <tr className="vm-grp">
-                <td colSpan={4}>Ratio</td>
+                <td colSpan={4}>Weights</td>
               </tr>
               <tr>
                 <th scope="row">
-                  Period <small>window for the mean and SD</small>
+                  Apply to
+                  <Info
+                    label="Apply to (weights)"
+                    title="Apply to"
+                    rows="Whether a change to the Weight column sets this RTA's own weights, or the default that every RTA without its own weights follows. India P/E (KFintech only) is always KFintech's own."
+                  />
                 </th>
                 <td colSpan={3}>
-                  <Seg value={ms.ratioRange} onChange={(v) => setMs((p) => ({ ...p, ratioRange: v }))} label="Ratio period" />
+                  <div className="vm-seg" role="group" aria-label="Weights apply to">
+                    {(
+                      [
+                        ["own", rtaName],
+                        ["all", "All RTAs (default)"],
+                      ] as const
+                    ).map(([v, l]) => (
+                      <button key={v} type="button" aria-pressed={wMode === v} onClick={() => setWMode(v)}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
                 </td>
               </tr>
+              <tr className="vm-ro">
+                <td colSpan={4}>
+                  <small>
+                    {wMode === "own"
+                      ? cfg.weightsOwn
+                        ? `${rtaName}: own weights (${w.ratio} / ${w.fit} / ${w.pe} / ${w.ps}) · default ${wDef.ratio} / ${wDef.fit} / ${wDef.pe} / ${wDef.ps}`
+                        : `${rtaName} follows the default, ${wDef.ratio} / ${wDef.fit} / ${wDef.pe} / ${wDef.ps}`
+                      : `The default for every RTA without its own weights, ${wDef.ratio} / ${wDef.fit} / ${wDef.pe} / ${wDef.ps}`}
+                  </small>
+                  <Info
+                    label="Weights"
+                    rows={`Ratio / Best fit / PE / Mcap-Sales, in %, set in the Weight column. ${rtaName} ${cfg.weightsOwn ? "has its own weights" : `follows the default (${wDef.ratio} / ${wDef.fit} / ${wDef.pe} / ${wDef.ps})`}; changing a weight with ${rtaName} selected gives it its own. Saved for everyone with Save.`}
+                  />
+                  {wMode === "own" && cfg.weightsOwn && (
+                    <>
+                      {" "}
+                      <button type="button" className="rounded-md border px-2 py-0.5 text-xs" onClick={() => setCfg((c) => ({ ...c, weightsOwn: false }))}>
+                        Back to default
+                      </button>
+                    </>
+                  )}
+                </td>
+              </tr>
+              <tr className="vm-grp">
+                <td colSpan={4}>Ratio and Best fit</td>
+              </tr>
               <tr>
                 <th scope="row">
-                  History AUM avg (days) <small>the mean and SD are built on</small>
+                  Period
+                  <Info
+                    label="Period"
+                    rows="One period for both methods: the window the Ratio's mean and SD are taken over, and the window the Best fit line is fitted on. Pick a preset or a start date."
+                  />
                 </th>
                 <td colSpan={3}>
-                  <input
-                    className="vm-in"
-                    inputMode="numeric"
-                    aria-label="Ratio history AUM average (days)"
-                    value={ms.ratioMa}
-                    onChange={(e) => setMs((p) => ({ ...p, ratioMa: Math.max(1, Math.min(250, num(e.target.value) ?? 1)) }))}
+                  <Seg
+                    value={ms.ratioRange}
+                    onChange={(v) => setShared({ range: v })}
+                    label="Ratio and Best fit period"
+                    from={{ value: ms.from, set: (d) => setMs((m) => ({ ...m, from: d })), max: ds.asOf }}
                   />
                 </td>
               </tr>
               <tr>
                 <th scope="row">
-                  Today&apos;s AUM <small>multiplied into the mean ratio</small>
+                  History AUM avg
+                  <Info label="History AUM avg" rows="In days. One setting for both methods: the Ratio's mean and SD are built on this AUM average, and the Best fit line is fitted on it." />
                 </th>
                 <td colSpan={3}>
-                  <div className="vm-inline">{todaySel(ms.ratioToday, (v) => setMs((p) => ({ ...p, ratioToday: v })), "Ratio today's AUM")}</div>
+                  <input
+                    className="vm-in"
+                    inputMode="numeric"
+                    aria-label="History AUM average (days)"
+                    value={ms.ratioMa}
+                    onChange={(e) => setShared({ ma: Math.max(1, Math.min(250, num(e.target.value) ?? 1)) })}
+                  />{" "}
+                  <small>days</small>
+                </td>
+              </tr>
+              <tr>
+                <th scope="row">
+                  Today&apos;s AUM
+                  <Info
+                    label="Today's AUM"
+                    rows={`The Ratio multiplies its mean ratio by this AUM; Best fit model reads its line at it, the regression target (Model SD uses the line's own latest value). Custom takes one AUM for ${rtaName} (₹ Cr, ${basisUnit}), used by both.`}
+                  />
+                </th>
+                <td colSpan={3}>
+                  <div className="vm-seg" role="group" aria-label="Today's AUM">
+                    {TODAY_OPTS.map((o) => (
+                      <button
+                        key={o.v}
+                        type="button"
+                        aria-pressed={ms.ratioToday === o.v}
+                        onClick={() =>
+                          o.v === TODAY_CUSTOM
+                            ? setMs((m) => ({ ...m, ratioToday: TODAY_CUSTOM, fitToday: TODAY_CUSTOM, todayAum: m.todayAum ?? Math.round(lastAum) }))
+                            : setShared({ today: o.v })
+                        }
+                      >
+                        {o.l}
+                      </button>
+                    ))}
+                  </div>
+                  {ms.ratioToday === TODAY_CUSTOM && (
+                    <div className="vm-inline" style={{ marginTop: 6 }}>
+                      <span>₹</span>
+                      <input
+                        className="vm-in"
+                        inputMode="decimal"
+                        aria-label={`Custom today's AUM for ${rtaName} (₹ Cr)`}
+                        placeholder={String(Math.round(lastAum))}
+                        value={ms.todayAum ?? ""}
+                        onChange={(e) => setMs((m) => ({ ...m, todayAum: num(e.target.value) }))}
+                      />
+                      <small>Cr · last close ₹{inr(lastAum)} Cr</small>
+                    </div>
+                  )}
                 </td>
               </tr>
               <tr className="vm-grp">
@@ -959,32 +1173,46 @@ export default function Valuation({
               </tr>
               <tr>
                 <th scope="row">
-                  Period <small>window the line is fitted on</small>
-                </th>
-                <td colSpan={3}>
-                  <Seg value={ms.fitRange} onChange={(v) => setMs((p) => ({ ...p, fitRange: v }))} label="Best fit period" />
-                </td>
-              </tr>
-              <tr>
-                <th scope="row">
-                  AUM avg (days) <small>the line is fitted on</small>
-                </th>
-                <td colSpan={3}>
-                  <input
-                    className="vm-in"
-                    inputMode="numeric"
-                    aria-label="Best fit AUM average (days)"
-                    value={ms.fitMa}
-                    onChange={(e) => setMs((p) => ({ ...p, fitMa: Math.max(1, Math.min(250, num(e.target.value) ?? 1)) }))}
+                  Bear / Base / Bull from
+                  <Info
+                    label="Bear / Base / Bull from"
+                    rows={[
+                      ["Best fit model", "The regression target (the line at today's AUM) × (1 + SD level × SD %)"],
+                      ["Model SD", "The mean of Share price ÷ Best fit, ± SD levels of it, × the line's own latest value"],
+                    ]}
                   />
+                </th>
+                <td colSpan={3}>
+                  <div className="vm-seg" role="group" aria-label="Best fit Bear / Base / Bull from">
+                    {FIT_MODES.map((o) => (
+                      <button key={o.v} type="button" aria-pressed={ms.fitMode === o.v} onClick={() => setMs((m) => ({ ...m, fitMode: o.v }))}>
+                        {o.l}
+                      </button>
+                    ))}
+                  </div>
                 </td>
               </tr>
               <tr>
                 <th scope="row">
-                  Today&apos;s AUM <small>read on the line</small>
+                  SD % (1 SD)
+                  <Info
+                    label="SD % (1 SD)"
+                    rows={`Best fit model's 1 SD move: the SD of Share price ÷ Best fit over the Period and History AUM avg above (${sdPctAuto == null ? "—" : `${sdPctAuto.toFixed(2)}%`} for ${rtaName}). Type a % to use your own; clear it to go back to the auto value. Not used on Model SD.`}
+                  />
                 </th>
                 <td colSpan={3}>
-                  <div className="vm-inline">{todaySel(ms.fitToday, (v) => setMs((p) => ({ ...p, fitToday: v })), "Best fit today's AUM")}</div>
+                  <div className="vm-inline">
+                    <input
+                      className={`vm-in ${ms.fitSdPct == null ? "is-band" : ""}`}
+                      inputMode="decimal"
+                      aria-label="Best fit SD % (1 SD)"
+                      disabled={ms.fitMode === "model"}
+                      placeholder={sdPctAuto == null ? "—" : sdPctAuto.toFixed(2)}
+                      value={ms.fitSdPct ?? ""}
+                      onChange={(e) => setMs((m) => ({ ...m, fitSdPct: num(e.target.value) }))}
+                    />
+                    <small>% · {ms.fitSdPct == null ? "auto" : "typed"}</small>
+                  </div>
                 </td>
               </tr>
               {sotp && (
@@ -994,7 +1222,8 @@ export default function Valuation({
                   </tr>
                   <tr>
                     <th scope="row">
-                      P/E (x) <small>Bear / Base / Bull; blank = workbook {corePeDef[0]}x / {corePeDef[1]}x / {corePeDef[2]}x</small>
+                      P/E (x)
+                      <Info label="India P/E" rows={`Bear / Base / Bull; blank = workbook ${corePeDef[0]}x / ${corePeDef[1]}x / ${corePeDef[2]}x`} />
                     </th>
                     {[0, 1, 2].map((i) => (
                       <td key={i}>
@@ -1014,7 +1243,8 @@ export default function Valuation({
                   </tr>
                   <tr>
                     <th scope="row">
-                      India PAT {fy}E <small>from the sum-of-the-parts build above</small>
+                      India PAT {fy}E
+                      <Info label="India PAT" rows="From the sum-of-the-parts build above" />
                     </th>
                     <td colSpan={3}>₹{inr(corePat)} Cr</td>
                   </tr>
@@ -1024,7 +1254,8 @@ export default function Valuation({
           </table>
         </div>
         <p className="aa-note" style={{ padding: "0px 12px 12px" }}>
-          PE, Mcap / Sales, PAT, revenue, shares, the target year and discount rates are edited in the Valuation tables at the top.
+          Every setting here is shared: Save at the top stores it for everyone. PE, Mcap / Sales, PAT, revenue, shares, the target year and discount rates are
+          edited in the Valuation tables at the top.
         </p>
       </section>
     </>

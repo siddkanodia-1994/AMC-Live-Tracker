@@ -1,6 +1,6 @@
 "use client";
 
-// AMC Analytics → RTA: the RTA Live AUM Tracker (saketmehrotratusk/rta-live-aum-tracker @ 08f8f47)
+// AMC Analytics → RTA: the RTA Live AUM Tracker (saketmehrotratusk/rta-live-aum-tracker @ 9361553; first ported at 08f8f47)
 // as the third sidebar group. Loaded with next/dynamic, so nothing here (styles, code or the
 // /api/rta/* reads) runs until RTA is opened. Data: the old site's own Supabase, read on our
 // server; live prices: this app's DHAN feed. See src/lib/rta/load-all.ts and dhan-live.ts.

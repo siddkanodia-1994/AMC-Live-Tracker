@@ -1,11 +1,11 @@
 "use client";
 // Small building blocks that reproduce the AMC Analytics markup 1:1
 // (class names come from app/styles/analytics.css and shell.css).
-import type { ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { CorrMode, Fit, FitSettings } from "@/lib/rta/fit";
 import { CORR_MODES } from "@/lib/rta/fit";
 import { strength } from "@/lib/rta/fit";
-import { pct, RANGE_LABEL, RANGES, type Range } from "@/lib/rta/stats";
+import { fmtLong, parseD, pct, RANGE_LABEL, RANGES, type Range } from "@/lib/rta/stats";
 
 export function Chg({ v, dp = 1 }: { v: number | null | undefined; dp?: number }) {
   if (v == null || !isFinite(v)) return null;
@@ -40,15 +40,111 @@ export function Kv({ rows }: { rows: [string, ReactNode][] }) {
 const btnOn = "rounded-md bg-foreground px-2 py-1 text-xs text-background";
 const btnOff = "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground";
 
-export function RangeButtons({ value, onChange, label = "Date range" }: { value: Range; onChange: (r: Range) => void; label?: string }) {
+/** Optional custom start date next to the range presets (as on the AMC dashboard's "From 1 Dec 2023 ▾"). */
+export interface FromPick {
+  value: string | null; // YYYY-MM-DD; set = overrides the preset
+  set: (d: string | null) => void;
+  max: string; // last data date
+  min?: string;
+}
+const yrsBetween = (a: string, b: string) => ((parseD(b).getTime() - parseD(a).getTime()) / (365.25 * 864e5)).toFixed(1);
+
+function FromButton({ from, className, label }: { from: FromPick; className?: string; label: string }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const on = from.value != null;
   return (
-    <div className="flex items-center gap-1" role="group" aria-label={label}>
+    <span className="rta-from">
+      <button
+        type="button"
+        aria-pressed={on}
+        className={className}
+        title="Start the period on a date you pick"
+        onClick={() => {
+          const el = ref.current;
+          if (!el) return;
+          try {
+            el.showPicker();
+          } catch {
+            el.focus();
+          }
+        }}
+      >
+        {on ? `From ${fmtLong(from.value!)} · ${yrsBetween(from.value!, from.max)}Y` : "From date"}{" "}▾
+      </button>
+      <input
+        ref={ref}
+        type="date"
+        className="rta-from-in"
+        aria-label={`${label} start date`}
+        min={from.min ?? "2015-01-01"}
+        max={from.max}
+        value={from.value ?? ""}
+        onChange={(e) => e.target.value && from.set(e.target.value)}
+      />
+    </span>
+  );
+}
+
+export function RangeButtons({ value, onChange, label = "Date range", from }: { value: Range; onChange: (r: Range) => void; label?: string; from?: FromPick }) {
+  const custom = from?.value != null;
+  return (
+    <div className="flex flex-wrap items-center gap-1" role="group" aria-label={label}>
       {RANGES.map((r) => (
-        <button key={r} type="button" aria-pressed={value === r} className={value === r ? btnOn : btnOff} onClick={() => onChange(r)}>
+        <button
+          key={r}
+          type="button"
+          aria-pressed={!custom && value === r}
+          className={!custom && value === r ? btnOn : btnOff}
+          onClick={() => {
+            from?.set(null);
+            onChange(r);
+          }}
+        >
           {RANGE_LABEL[r]}
         </button>
       ))}
+      {from && <FromButton from={from} label={label} className={custom ? btnOn : btnOff} />}
     </div>
+  );
+}
+
+/** "i" button with a small pop-up of label / value rows (AMC dashboard style). */
+export function Info({ label, title, rows }: { label: string; title?: string; rows: [string, ReactNode][] | ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", off);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", off);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <span className="rta-info" ref={box}>
+      <button type="button" className="rta-info-btn" aria-label={`About ${label}`} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        i
+      </button>
+      {open && (
+        <span className="rta-info-pop" id={id} role="tooltip">
+          <span className="rta-info-h">{title ?? label}</span>
+          {Array.isArray(rows) ? (
+            (rows as [string, ReactNode][]).map(([k, v]) => (
+              <span key={k} className="rta-info-row">
+                <span className="rta-info-k">{k}</span>
+                <span className="rta-info-v">{v}</span>
+              </span>
+            ))
+          ) : (
+            <span className="rta-info-v">{rows}</span>
+          )}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -64,14 +160,24 @@ export function Toggle({ options, value, onChange, label }: { options: { v: stri
   );
 }
 
-export function Seg({ value, onChange, label }: { value: Range; onChange: (r: Range) => void; label: string }) {
+export function Seg({ value, onChange, label, from }: { value: Range; onChange: (r: Range) => void; label: string; from?: FromPick }) {
+  const custom = from?.value != null;
   return (
     <div className="vm-seg" role="group" aria-label={label}>
       {RANGES.map((r) => (
-        <button key={r} type="button" aria-pressed={value === r} onClick={() => onChange(r)}>
+        <button
+          key={r}
+          type="button"
+          aria-pressed={!custom && value === r}
+          onClick={() => {
+            from?.set(null);
+            onChange(r);
+          }}
+        >
           {RANGE_LABEL[r]}
         </button>
       ))}
+      {from && <FromButton from={from} label={label} />}
     </div>
   );
 }
@@ -96,7 +202,7 @@ export function FitBar({
   return (
     <div className="aa-fitbar" role="toolbar" aria-label="Ratio and Regression settings" style={{ top: 57 }}>
       {aum && (
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title="Industry AUM the price is fitted against. Also drives the AUM Predictor, Quarter Predictor and Valuation Model.">
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title="AUM the price is fitted against. Total / Equity = industry AUM (also drives the AUM and Quarter Predictors). AMC-wise = this RTA's own equity AUM, the sum of the AMCs it services (Ratio, Regression, Valuation's Ratio / Best fit and Industry SIP's Ratio only).">
           AUM
           <Toggle label="AUM basis" value={aum.value} onChange={aum.set} options={aum.options} />
         </span>

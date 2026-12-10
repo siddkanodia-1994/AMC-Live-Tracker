@@ -27,7 +27,7 @@ export default function AmcMapping({
   amc: { d: string | null; rows: AmcAumRow[] };
   aaum: AmcAaum;
   company: string;
-  totalAumNow: number; // dashboard's latest modelled industry Total AUM (excl. liquid & overnight)
+  totalAumNow: number; // dashboard's latest modelled industry Total AUM (incl. liquid & overnight)
   camsShare: number; // % (AUM Predictor market share)
 }) {
   const cur: RtaKey = company === "KFINTECH" ? "KFINTECH" : "CAMS";
@@ -164,7 +164,7 @@ export default function AmcMapping({
         </div>
         <p className="aa-note" style={{ padding: "8px 12px 12px" }}>
           (1) Equity AUM of the RTA&apos;s AMC clients (AMC tracker, month-end {monthTxt(period)}) ÷ total MF AAUM it services, all categories incl. liquid
-          and ETFs ({RTA_TOTAL_AAUM.source}). (2) Live equity AUM ÷ this dashboard&apos;s latest industry Total AUM (₹{inr(totalAumNow)}{" "}Cr, excludes
+          and ETFs ({RTA_TOTAL_AAUM.source}). (2) Live equity AUM ÷ this dashboard&apos;s latest industry Total AUM (₹{inr(totalAumNow)}{" "}Cr, includes
           liquid and overnight) × market share ({camsShare}% / {100 - camsShare}%). (3) The workbook&apos;s modelled equity share of RTA AUM, where equity
           includes hybrid and solution-oriented funds (excludes ETFs). The AMC tracker counts equity holdings (equity schemes and the equity part of hybrids,
           incl. ETFs and index funds), so the definitions differ; the periods also differ by a month. (4) Like-for-like per AMC: the summed

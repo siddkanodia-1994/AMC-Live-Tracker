@@ -2,13 +2,13 @@ import "server-only";
 // Everything the RTA group needs, in one round: what the old site's page.tsx
 // loaded on the server and handed to <RtaAnalytics>. Reads only, with the
 // publishable key (lib/rta/load.ts).
-import { loadAmcAaum, loadAmcAum, loadDataset, loadDefaultView, loadForecast, loadKfinSotp, loadMarketShare, loadSdDefault, loadValuation } from "./load";
+import { loadAmcAaum, loadAmcAum, loadDataset, loadDefaultView, loadForecast, loadKfinSotp, loadMarketShare, loadSdDefault, loadValuation, loadWeightsDefault, loadIndustryFlows, loadAmcHistory } from "./load";
 import { COMPANIES } from "./view";
 
 export type RtaPayload = Awaited<ReturnType<typeof loadRtaPayload>>;
 
 export async function loadRtaPayload() {
-  const [datasets, valuations, defaultView, marketShare, forecast, amc, aaum, sotp, sdDefault] = await Promise.all([
+  const [datasets, valuations, defaultView, marketShare, forecast, amc, aaum, sotp, sdDefault, weightsDefault, flows, amcHist] = await Promise.all([
     Promise.all(COMPANIES.map((c) => loadDataset(c))),
     Promise.all(COMPANIES.map((c) => loadValuation(c))),
     loadDefaultView(),
@@ -18,6 +18,9 @@ export async function loadRtaPayload() {
     loadAmcAaum(),
     loadKfinSotp(),
     loadSdDefault(),
+    loadWeightsDefault(),
+    loadIndustryFlows(),
+    loadAmcHistory(),
   ]);
   return {
     datasets,
@@ -29,5 +32,8 @@ export async function loadRtaPayload() {
     aaum,
     sotp,
     sdDefault,
+    weightsDefault,
+    flows,
+    amcHist,
   };
 }
