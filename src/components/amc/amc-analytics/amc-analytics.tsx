@@ -24,12 +24,14 @@ import { toLedgerPoints } from "@/lib/aum/period-ledger-rows";
 import type { LiveAumSnapshot } from "@/lib/aum/types";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
 import { AumSummaryLedger, type LedgerSelectKey, type LedgerSelections } from "./aum-summary-ledger";
-import { AumPredictorSection, LivePredictorSection, PatEstimatesSection, RatioSection, RegressionSection, useFitControls, ValuationModelSection } from "./sections";
+import { AumPredictorSection, LivePredictorSection, PatEstimatesSection, RatioSection, RegressionSection, SavedNumberInput, useFitControls, ValuationModelSection } from "./sections";
 import { TakeRateSection } from "./take-rate-section";
 import { SipScoreSection } from "./sip-score-section";
-import { PrivateEditsBar } from "./private-edits-ui";
+import { PrivateEditsBar, usePrivateMark } from "./private-edits-ui";
 import { IndustrySipView } from "./industry-sip-view";
 import { useIndustryMonthlyFlows } from "@/hooks/use-industry-monthly-flows";
+import { saveIndustryDebtRate, useIndustryAmfiAum } from "@/hooks/use-industry-amfi-aum";
+import { DEBT_RATE_MAX, INDUSTRY_DEBT_GROWTH_RATE, isDebtRate, type IndustryAmfiAumPoint } from "@/lib/aum/industry-amfi-series";
 import { parseScorePath, SCORE_HOME, SCORE_PARAM, scoreHref, ScoreNavProvider } from "@/components/amc/score/score-nav";
 import { SCORE_NAV_GROUPS } from "@/components/amc/score/score-nav-items";
 import type { ScoreCmpPrices } from "@/components/amc/score/pages/valuations";
@@ -45,6 +47,10 @@ const plexCondensed = IBM_Plex_Sans_Condensed({
 });
 
 const AMC_TABS = LISTED_AMC_TABS;
+// AUM Summary's Industry tab, left of the AMC tabs (2026-12-10): AMFI-anchored
+// daily industry AUM -- equity schemes on the left, Grand Total on the right.
+// Only on AUM Summary; every other section keeps the AMC it was on.
+const INDUSTRY_SLUG = "industry";
 
 // AMC Score loads only when SCORE is opened: its Supabase client, pages and
 // styles stay out of this tab until then.
@@ -205,6 +211,26 @@ function TabPrice({ entry, price, date }: { entry: AmcStockCorrelationEntry | un
   );
 }
 
+/** "₹41.28L cr": industry AUM in lakh crore. */
+function lakhCr(cr: number): string {
+  return `₹${(cr / 1e5).toFixed(2)}L cr`;
+}
+
+// The Industry tab's second line: the latest day's industry equity AUM and
+// its change on the trading day before (today's moves with live NIFTY 500).
+function IndustryTabValue({ points }: { points: IndustryAmfiAumPoint[] | undefined }) {
+  const last = points?.at(-1);
+  if (!last) return null;
+  const prev = points!.at(-2);
+  const chg = formatLedgerPct(prev ? last.equityCr / prev.equityCr - 1 : null);
+  return (
+    <span className="pl-tab-px">
+      {lakhCr(last.equityCr)}
+      {chg && <span className={`pl-tab-chg pl-tab-chg--${chg.tone}`}>{chg.text}</span>}
+    </span>
+  );
+}
+
 /** Where the toggle's flow for this AMC came from, for the Today's AUM chip. */
 function flowSourceLabel(amc: AmcLiveAum): string {
   if (amc.gapFlowSource === "score" && amc.gapFlowScoreTo) return `Incl. flow to ${formatIsoDay(amc.gapFlowScoreTo)} (SCORE)`;
@@ -221,7 +247,13 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   const { data, error, isLoading } = useAmcStockCorrelations();
   const blendIds = useActiveGoldSilverBlendAmcIds();
   const [section, setSection] = useState<AmcAnalyticsSection>("summary");
-  const [slug, setSlug] = useState(AMC_TABS[0].slug);
+  const [pickedSlug, setSlug] = useState<string>(AMC_TABS[0].slug);
+  const industryOn = pickedSlug === INDUSTRY_SLUG && section === "summary";
+  // The Industry pick falls back to the first AMC outside AUM Summary (and
+  // comes back when AUM Summary is reopened).
+  const slug = pickedSlug === INDUSTRY_SLUG && section !== "summary" ? AMC_TABS[0].slug : pickedSlug;
+  const { data: industry, error: industryError } = useIndustryAmfiAum(section === "summary");
+  const markOf = usePrivateMark();
   // AMFI's industry-wide SIP: the strip shows the latest industry SIP; the AMC
   // tabs stay (2026-12-03) and pick whose lines the Compare toggles stack under it.
   const isIndustry = section === "industry-sip";
@@ -285,11 +317,22 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
     const have = new Set((data?.amcs ?? []).map((a) => a.slug));
     return AMC_TABS.filter((t) => have.has(t.slug));
   }, [data]);
+  const stripTabs: { slug: string; tab: string }[] = section === "summary" ? [{ slug: INDUSTRY_SLUG, tab: "Industry" }, ...tabs] : tabs;
+  const shownSlug = industryOn ? INDUSTRY_SLUG : slug;
+
+  const industryModels = useMemo(() => {
+    if (!industry?.points.length) return null;
+    return {
+      equity: buildPeriodLedger(toLedgerPoints(industry.points.map((p) => ({ date: p.date, liveAumCr: p.equityCr })))),
+      total: buildPeriodLedger(toLedgerPoints(industry.points.map((p) => ({ date: p.date, liveAumCr: p.totalCr })))),
+    };
+  }, [industry]);
 
   const model = useMemo(() => {
+    if (industryOn) return industryModels?.equity ?? null;
     const entry = liveEntries?.find((a) => a.slug === slug);
     return entry ? buildPeriodLedger(toLedgerPoints(entry.aumHistory)) : null;
-  }, [liveEntries, slug]);
+  }, [liveEntries, slug, industryOn, industryModels]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- re-validate the shared picks against the newly built model
@@ -451,6 +494,24 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                 </span>
               )}
             </>
+          ) : industryOn ? (
+            <>
+              <span className="aa-strip-label">Today&apos;s industry AUM</span>
+              {industry?.points.length ? (
+                <>
+                  <span className="aa-chip">
+                    <span className="aa-chip-key">EQUITY</span>
+                    <span className="aa-chip-val">₹{Math.round(industry.points.at(-1)!.equityCr).toLocaleString("en-IN")} Cr</span>
+                    <span className="aa-chip-note">{formatIsoDay(industry.points.at(-1)!.date)}</span>
+                  </span>
+                  <span className="aa-chip">
+                    <span className="aa-chip-key">TOTAL</span>
+                    <span className="aa-chip-val">₹{Math.round(industry.points.at(-1)!.totalCr).toLocaleString("en-IN")} Cr</span>
+                    <span className="aa-chip-note">{industry.points.at(-1)!.provisional ? "provisional" : "AMFI month-end"}</span>
+                  </span>
+                </>
+              ) : null}
+            </>
           ) : (
             <>
               <span className="aa-strip-label">Today&apos;s {aumKindInline}</span>
@@ -494,26 +555,31 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
           ) : (
             <div className="pl-ledger">
               <div className="pl-tabs" role="tablist" aria-label="AMC">
-                {tabs.map((t) => (
+                {stripTabs.map((t) => (
                   <button
                     key={t.slug}
                     type="button"
                     role="tab"
-                    aria-selected={t.slug === slug}
-                    tabIndex={t.slug === slug ? 0 : -1}
-                    className={`pl-tab${t.slug === slug ? " is-active" : ""}`}
+                    aria-selected={t.slug === shownSlug}
+                    tabIndex={t.slug === shownSlug ? 0 : -1}
+                    className={`pl-tab${t.slug === shownSlug ? " is-active" : ""}`}
                     onClick={() => setSlug(t.slug)}
                     onKeyDown={(e) => {
                       if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-                      const i = tabs.findIndex((x) => x.slug === slug) + (e.key === "ArrowRight" ? 1 : -1);
-                      const next = tabs[(i + tabs.length) % tabs.length];
+                      const n = stripTabs.length;
+                      const i = stripTabs.findIndex((x) => x.slug === shownSlug) + (e.key === "ArrowRight" ? 1 : -1);
+                      const next = stripTabs[(i + n) % n];
                       setSlug(next.slug);
-                      (e.currentTarget.parentElement?.children[(i + tabs.length) % tabs.length] as HTMLElement | undefined)?.focus();
+                      (e.currentTarget.parentElement?.children[(i + n) % n] as HTMLElement | undefined)?.focus();
                       e.preventDefault();
                     }}
                   >
                     {t.tab}
-                    <TabPrice entry={data?.amcs.find((a) => a.slug === t.slug)} price={livePoints.get(t.slug)?.priceInr} date={livePrices?.date} />
+                    {t.slug === INDUSTRY_SLUG ? (
+                      <IndustryTabValue points={industry?.points} />
+                    ) : (
+                      <TabPrice entry={data?.amcs.find((a) => a.slug === t.slug)} price={livePoints.get(t.slug)?.priceInr} date={livePrices?.date} />
+                    )}
                   </button>
                 ))}
               </div>
@@ -536,6 +602,57 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                       : null
                   }
                 />
+              ) : industryOn ? (
+                industryModels && model && selections ? (
+                  <>
+                    <AumSummaryLedger
+                      model={industryModels.equity}
+                      slug="industry-equity"
+                      title="Industry AUM"
+                      unitLine="₹ Cr · daily avg · AMFI month-end anchored"
+                      caption="Total equity AUM"
+                      secondary={{ model: industryModels.total, slug: "industry-total", caption: "Total industry AUM" }}
+                      bandExtra={
+                        <span
+                          className="pl-band-toggle pl-band-rate"
+                          title="Debt AUM's yearly growth between AMFI month-ends and after the latest AMFI month. Each month still lands on AMFI's own figure."
+                        >
+                          Debt growth
+                          <SavedNumberInput
+                            value={industry?.debtRate ?? null}
+                            scale={100}
+                            decimals={2}
+                            ariaLabel="Debt growth rate (% a year)"
+                            onSave={async (v) => {
+                              const rate = v ?? INDUSTRY_DEBT_GROWTH_RATE;
+                              if (!isDebtRate(rate)) throw new Error(`Debt growth must be 0% to ${DEBT_RATE_MAX * 100}% a year`);
+                              await saveIndustryDebtRate(rate);
+                            }}
+                            mine={markOf({ kind: "industryDebtRate" })}
+                          />
+                          % / yr
+                        </span>
+                      }
+                      selections={selections}
+                      onSelect={onSelect}
+                    />
+                    <p className="aa-note">
+                      Every figure is the average daily AUM over the window (sum of daily values ÷ trading days)
+                      {industryModels.equity.lastDate ? `, data to ${industryModels.equity.lastDate}` : ""}. Each month ends on AMFI&apos;s
+                      Monthly Report net AUM (equity: Growth/Equity oriented schemes; total: AMFI Grand Total, which leaves out
+                      domestic fund of funds); in between, equity, hybrid + solution and other schemes move with NIFTY 500 and
+                      debt grows at {Number(((industry?.debtRate ?? INDUSTRY_DEBT_GROWTH_RATE) * 100).toFixed(2))}% a year, with each month&apos;s gap to AMFI phased in
+                      evenly.
+                      {industry?.provisionalFrom
+                        ? ` From ${formatIsoDay(industry.provisionalFrom)} (after AMFI's ${monthLabel(industry.lastAmfiMonth ?? "")} report) the figures are provisional until AMFI publishes the next month.`
+                        : ""}
+                    </p>
+                  </>
+                ) : industryError ? (
+                  <p className="aa-note">Could not load the industry AUM: {industryError.message}</p>
+                ) : (
+                  <Skeleton className="h-96 w-full" />
+                )
               ) : section === "summary" ? (
                 model && selections ? (
                   <>

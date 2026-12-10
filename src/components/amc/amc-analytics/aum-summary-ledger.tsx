@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import {
   LEDGER_WEEKDAYS,
   LEDGER_WINDOWS,
@@ -102,25 +102,24 @@ function HeaderRow({ cells }: { cells: { text: string; title?: string }[] }) {
   );
 }
 
-export function AumSummaryLedger({
+// One period table (Financial Year / Quarter / Month / Week) for one series.
+// The Industry tab shows two side by side (equity, total), sharing the row
+// picks and the projection switch.
+function PeriodTable({
   model,
   slug,
-  title,
-  unitLine,
   selections,
   onSelect,
+  projectNext,
 }: {
   model: PeriodLedger;
-  /** The AMC on screen: keys its manual FY figure. */
+  /** Keys the manual FY figure (the AMC's slug, or the industry series'). */
   slug: string;
-  title: string;
-  unitLine: string;
   selections: LedgerSelections;
   onSelect: (key: LedgerSelectKey, label: string) => void;
+  projectNext: boolean;
 }) {
   const lists: Record<LedgerPeriodKind, string[]> = { fy: model.fys, q: model.quarters, m: model.months };
-  const [hideWeekdays, setHideWeekdays] = useState(true);
-  const [projectNext, setProjectNext] = useState(false);
   // The projected next quarter: today's live AUM (the series' latest day,
   // which carries the live overlay) taken as the whole quarter's average.
   const latestQ = model.quarters.at(-1);
@@ -290,162 +289,216 @@ export function AumSummaryLedger({
     </tr>
   );
 
+  return (
+    <table className="pl-period">
+      <colgroup>
+        <col className="pl-col-period" />
+        <col className="pl-col-val" />
+        <col className="pl-col-chg1" />
+        <col className="pl-col-chg2" />
+      </colgroup>
+      <tbody className="pl-sec">
+        <HeaderRow cells={[{ text: "Financial Year" }, { text: "Total" }, { text: "YoY %" }, { text: "" }]} />
+        {fyExtraRows()}
+        {selRows("fy")}
+      </tbody>
+      <tbody className="pl-sec">
+        <HeaderRow
+          cells={[
+            { text: "Quarter>>" },
+            { text: val },
+            { text: "QoQ %" },
+            showProj ? { text: "vs Proj.", title: `${projLabel} projected (today's live AUM) vs each quarter` } : { text: "" },
+          ]}
+        />
+        {projRow()}
+        {selRows("q")}
+      </tbody>
+      <tbody className="pl-sec">
+        <HeaderRow cells={[{ text: "Month>>" }, { text: val }, { text: "MoM %" }, { text: "" }]} />
+        {selRows("m")}
+        {plainRow("half", `Avg 6M (${LEDGER_WINDOWS.half} days)`, half, { muted: true, chg: ledgerChange(m0.value, half.value) })}
+      </tbody>
+      <tbody className="pl-sec">
+        <HeaderRow
+          cells={[
+            { text: "Week>>" },
+            { text: val },
+            { text: "WoW" },
+            { text: `vs ${LEDGER_WINDOWS.long}D`, title: `Last ${LEDGER_WINDOWS.week} days vs the last ${LEDGER_WINDOWS.long} days` },
+          ]}
+        />
+        {plainRow("w0", `Last ${LEDGER_WINDOWS.week} Days`, last, {
+          cur: true,
+          chg: ledgerChange(last.value, prev.value),
+          chg2: ledgerChange(last.value, long.value),
+        })}
+        {plainRow("w1", `Prev ${LEDGER_WINDOWS.week} Days`, prev)}
+        {plainRow("w2", `Last ${LEDGER_WINDOWS.mid} Days`, mid)}
+        {plainRow("w3", `Last ${LEDGER_WINDOWS.long} Days`, long)}
+        {plainRow("w4", "Mon–Fri Avg (Latest)", latestWeek)}
+      </tbody>
+    </table>
+  );
+}
+
+export function AumSummaryLedger({
+  model,
+  slug,
+  title,
+  unitLine,
+  selections,
+  onSelect,
+  caption,
+  secondary,
+  bandExtra,
+}: {
+  model: PeriodLedger;
+  /** The AMC on screen: keys its manual FY figure. */
+  slug: string;
+  title: string;
+  unitLine: string;
+  selections: LedgerSelections;
+  onSelect: (key: LedgerSelectKey, label: string) => void;
+  /** With `secondary`: the first table's caption. */
+  caption?: string;
+  /** A second series in the same format beside the first (the Industry tab's total AUM); the weekday tables are off then. */
+  secondary?: { model: PeriodLedger; slug: string; caption: string };
+  /** Extra band controls, before the projection switch (the Industry tab's debt growth rate). */
+  bandExtra?: ReactNode;
+}) {
+  const [hideWeekdays, setHideWeekdays] = useState(true);
+  const [projectNext, setProjectNext] = useState(false);
+  const projLabel = nextQuarterLabel(model.quarters.at(-1));
+  const val = "Val (In Cr)";
   const spacer = (key: string) => (
     <tr key={key} className="pl-w-spacer" aria-hidden="true">
       <td colSpan={4} />
     </tr>
   );
 
+  const table = (m: PeriodLedger, s: string) => (
+    <PeriodTable model={m} slug={s} selections={selections} onSelect={onSelect} projectNext={projectNext} />
+  );
+
   return (
     <section className="pl-panel" aria-label={title}>
       <div className="pl-band">
         {title} <span className="pl-band-unit">{unitLine}</span>
-        <label className="pl-band-toggle">
-          <input type="checkbox" checked={hideWeekdays} onChange={(e) => setHideWeekdays(e.target.checked)} />
-          Hide weekday tables
-        </label>
+        {secondary ? null : (
+          <label className="pl-band-toggle">
+            <input type="checkbox" checked={hideWeekdays} onChange={(e) => setHideWeekdays(e.target.checked)} />
+            Hide weekday tables
+          </label>
+        )}
+        {bandExtra}
         <label className="pl-band-toggle pl-band-toggle--next" title="Add the next quarter, assuming today's live AUM is its average">
           <input type="checkbox" checked={projectNext} onChange={(e) => setProjectNext(e.target.checked)} />
           Project {projLabel ?? "next quarter"}
         </label>
       </div>
-      <div className="pl-row">
-        <table className="pl-period">
-          <colgroup>
-            <col className="pl-col-period" />
-            <col className="pl-col-val" />
-            <col className="pl-col-chg1" />
-            <col className="pl-col-chg2" />
-          </colgroup>
-          <tbody className="pl-sec">
-            <HeaderRow cells={[{ text: "Financial Year" }, { text: "Total" }, { text: "YoY %" }, { text: "" }]} />
-            {fyExtraRows()}
-            {selRows("fy")}
-          </tbody>
-          <tbody className="pl-sec">
-            <HeaderRow
-              cells={[
-                { text: "Quarter>>" },
-                { text: val },
-                { text: "QoQ %" },
-                showProj ? { text: "vs Proj.", title: `${projLabel} projected (today's live AUM) vs each quarter` } : { text: "" },
-              ]}
-            />
-            {projRow()}
-            {selRows("q")}
-          </tbody>
-          <tbody className="pl-sec">
-            <HeaderRow cells={[{ text: "Month>>" }, { text: val }, { text: "MoM %" }, { text: "" }]} />
-            {selRows("m")}
-            {plainRow("half", `Avg 6M (${LEDGER_WINDOWS.half} days)`, half, { muted: true, chg: ledgerChange(m0.value, half.value) })}
-          </tbody>
-          <tbody className="pl-sec">
-            <HeaderRow
-              cells={[
-                { text: "Week>>" },
-                { text: val },
-                { text: "WoW" },
-                { text: `vs ${LEDGER_WINDOWS.long}D`, title: `Last ${LEDGER_WINDOWS.week} days vs the last ${LEDGER_WINDOWS.long} days` },
-              ]}
-            />
-            {plainRow("w0", `Last ${LEDGER_WINDOWS.week} Days`, last, {
-              cur: true,
-              chg: ledgerChange(last.value, prev.value),
-              chg2: ledgerChange(last.value, long.value),
-            })}
-            {plainRow("w1", `Prev ${LEDGER_WINDOWS.week} Days`, prev)}
-            {plainRow("w2", `Last ${LEDGER_WINDOWS.mid} Days`, mid)}
-            {plainRow("w3", `Last ${LEDGER_WINDOWS.long} Days`, long)}
-            {plainRow("w4", "Mon–Fri Avg (Latest)", latestWeek)}
-          </tbody>
-        </table>
+      {secondary ? (
+        <div className="pl-row pl-row--pair">
+          <div className="pl-pair-col">
+            <div className="pl-pair-cap">{caption}</div>
+            {table(model, slug)}
+          </div>
+          <div className="pl-pair-col">
+            <div className="pl-pair-cap">{secondary.caption}</div>
+            {table(secondary.model, secondary.slug)}
+          </div>
+        </div>
+      ) : (
+        <div className="pl-row">
+          {table(model, slug)}
 
-        {!hideWeekdays && (
-          <>
-            <div className="pl-scroll pl-scroll--weekday">
-              <table className="pl-wire pl-wire--weekday">
-                <thead>
-                  <tr>
-                    <th scope="col">Week&gt;&gt;</th>
-                    <th scope="col">{val}</th>
-                    <th scope="col">Do {LEDGER_WINDOWS.dayShort}D</th>
-                    <th scope="col">Do {LEDGER_WINDOWS.dayLong}D</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {LEDGER_WEEKDAYS.flatMap((d, i) => {
-                    const x = model.day(d);
-                    const rows = [
-                      <tr key={`${d}-main`} className="pl-w-main">
-                        <th scope="row">{d}</th>
-                        <td className="pl-w-val">{formatLedgerInr(x.latest.value)}</td>
-                        <DeltaCell change={x.doShort} />
-                        <DeltaCell change={x.doLong} />
-                      </tr>,
-                      <tr key={`${d}-s`} className="pl-w-detail">
-                        <td>{`Average of last ${LEDGER_WINDOWS.dayShort} ${d}s`}</td>
-                        <td className="pl-w-val">{formatLedgerInr(x.short.value)}</td>
-                        <td />
-                        <td />
-                      </tr>,
-                      <tr key={`${d}-l`} className="pl-w-detail">
-                        <td>{`Average of last ${LEDGER_WINDOWS.dayLong} ${d}s`}</td>
-                        <td className="pl-w-val">{formatLedgerInr(x.long.value)}</td>
-                        <td />
-                        <td />
-                      </tr>,
-                    ];
-                    return i === 0 ? rows : [spacer(`${d}-sp`), ...rows];
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="pl-scroll pl-scroll--quarter">
-              <table className="pl-wire pl-wire--quarter">
-                <thead>
-                  <tr>
-                    <th scope="col">Quarter</th>
-                    <th scope="col">{val}</th>
-                    <th scope="col">QoQ</th>
-                    <th scope="col">YoY</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {LEDGER_WEEKDAYS.flatMap((d, i) => {
-                    const x = model.dayQuarter(d);
-                    const latest = model.dayLast(d, 1);
-                    const rows = [
-                      <tr key={`${d}-main`} className="pl-w-main">
-                        <th scope="row">{d}</th>
-                        <td className="pl-w-val">{formatLedgerInr(latest.value)}</td>
-                        <DeltaCell change={x.qoq} />
-                        <DeltaCell change={x.yoy} />
-                      </tr>,
-                      ...selections.wq[d].map((q, r) => (
-                        <tr key={`${d}-q${r}`} className="pl-w-detail">
-                          <td className="pl-c-sel">
-                            <PeriodSelect
-                              labels={model.quarters}
-                              value={q}
-                              ariaLabel={`${d}, quarter row ${r + 1}`}
-                              onChange={(l) => onSelect({ kind: "wq", day: d, row: r }, l)}
-                            />
-                          </td>
-                          <td className="pl-w-val">{formatLedgerInr(model.dayInQuarter(d, q).value)}</td>
+          {!hideWeekdays && (
+            <>
+              <div className="pl-scroll pl-scroll--weekday">
+                <table className="pl-wire pl-wire--weekday">
+                  <thead>
+                    <tr>
+                      <th scope="col">Week&gt;&gt;</th>
+                      <th scope="col">{val}</th>
+                      <th scope="col">Do {LEDGER_WINDOWS.dayShort}D</th>
+                      <th scope="col">Do {LEDGER_WINDOWS.dayLong}D</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {LEDGER_WEEKDAYS.flatMap((d, i) => {
+                      const x = model.day(d);
+                      const rows = [
+                        <tr key={`${d}-main`} className="pl-w-main">
+                          <th scope="row">{d}</th>
+                          <td className="pl-w-val">{formatLedgerInr(x.latest.value)}</td>
+                          <DeltaCell change={x.doShort} />
+                          <DeltaCell change={x.doLong} />
+                        </tr>,
+                        <tr key={`${d}-s`} className="pl-w-detail">
+                          <td>{`Average of last ${LEDGER_WINDOWS.dayShort} ${d}s`}</td>
+                          <td className="pl-w-val">{formatLedgerInr(x.short.value)}</td>
                           <td />
                           <td />
-                        </tr>
-                      )),
-                    ];
-                    return i === 0 ? rows : [spacer(`${d}-sp`), ...rows];
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
+                        </tr>,
+                        <tr key={`${d}-l`} className="pl-w-detail">
+                          <td>{`Average of last ${LEDGER_WINDOWS.dayLong} ${d}s`}</td>
+                          <td className="pl-w-val">{formatLedgerInr(x.long.value)}</td>
+                          <td />
+                          <td />
+                        </tr>,
+                      ];
+                      return i === 0 ? rows : [spacer(`${d}-sp`), ...rows];
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pl-scroll pl-scroll--quarter">
+                <table className="pl-wire pl-wire--quarter">
+                  <thead>
+                    <tr>
+                      <th scope="col">Quarter</th>
+                      <th scope="col">{val}</th>
+                      <th scope="col">QoQ</th>
+                      <th scope="col">YoY</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {LEDGER_WEEKDAYS.flatMap((d, i) => {
+                      const x = model.dayQuarter(d);
+                      const latest = model.dayLast(d, 1);
+                      const rows = [
+                        <tr key={`${d}-main`} className="pl-w-main">
+                          <th scope="row">{d}</th>
+                          <td className="pl-w-val">{formatLedgerInr(latest.value)}</td>
+                          <DeltaCell change={x.qoq} />
+                          <DeltaCell change={x.yoy} />
+                        </tr>,
+                        ...selections.wq[d].map((q, r) => (
+                          <tr key={`${d}-q${r}`} className="pl-w-detail">
+                            <td className="pl-c-sel">
+                              <PeriodSelect
+                                labels={model.quarters}
+                                value={q}
+                                ariaLabel={`${d}, quarter row ${r + 1}`}
+                                onChange={(l) => onSelect({ kind: "wq", day: d, row: r }, l)}
+                              />
+                            </td>
+                            <td className="pl-w-val">{formatLedgerInr(model.dayInQuarter(d, q).value)}</td>
+                            <td />
+                            <td />
+                          </tr>
+                        )),
+                      ];
+                      return i === 0 ? rows : [spacer(`${d}-sp`), ...rows];
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </section>
   );
 }
