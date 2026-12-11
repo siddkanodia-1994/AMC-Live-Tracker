@@ -162,9 +162,9 @@ export interface GrowthPeFit {
  * PE = slope × growth (% points) + intercept, over the given pairs. Null
  * with too few pairs or no spread in growth or PE.
  */
-export function fitPeOnGrowth(pairs: readonly GrowthPePair[]): GrowthPeFit | null {
+export function fitPeOnGrowth(pairs: readonly GrowthPePair[], minPairs: number = MIN_GROWTH_PE_FIT): GrowthPeFit | null {
   const n = pairs.length;
-  if (n < MIN_GROWTH_PE_FIT) return null;
+  if (n < minPairs) return null;
   let mx = 0;
   let my = 0;
   for (const p of pairs) {
@@ -211,7 +211,8 @@ export interface AvgDaysFit {
  * The PE-on-AUM-YoY fit redone at each Avg days value, the way the Industry
  * SIP tab builds it: AUM YoY on an N-session average from `windowStart`, PE
  * (on the same N-session average when `averagePe`, as in the Avg view) from
- * the same lookback, paired by date. Days with too few pairs are left out.
+ * the same lookback, paired by date. An Avg days value with fewer than
+ * MIN_CORRELATION_DAYS pairs (a recent listing at a long average) is left out.
  */
 export function fitPeOnAumYoyByAvgDays(
   aum: readonly DatedValue[],
@@ -229,7 +230,7 @@ export function fitPeOnAumYoyByAvgDays(
     const peIn = lookback ? pe.filter((r) => r.date >= lookback) : pe;
     const peRows = (averagePe ? rollingAverage(peIn, days) : peIn).filter((r) => r.date >= from);
     const g = new Map(yoy.map((r) => [r.date, r.value]));
-    const fit = fitPeOnGrowth(growthPePairs(peRows, (d) => g.get(d)));
+    const fit = fitPeOnGrowth(growthPePairs(peRows, (d) => g.get(d)), MIN_CORRELATION_DAYS);
     return fit ? [{ days, r: fit.r, r2: fit.r2, n: fit.n }] : [];
   });
 }

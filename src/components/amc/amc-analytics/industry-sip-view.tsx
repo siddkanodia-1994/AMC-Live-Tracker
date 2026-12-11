@@ -854,9 +854,20 @@ function TrendPanel({
     [aumOn, amc, avgDays]
   );
   const aumFirstPossible = aumYoyAll?.[0]?.date ?? null;
+  // For an AMC whose PE starts after the window (a recent listing), the AUM
+  // charts start on the PE line's first date instead (2026-12-11, the user's
+  // ask): its listing day, or N sessions later when the PE is on the N-day
+  // average, so growth and PE begin together.
+  const peStart = useMemo(() => {
+    if (!aumOn || !valuation) return null;
+    const pe = valuation.points.filter((p) => p.pe !== null && Number.isFinite(p.pe));
+    if (pe.length === 0) return null;
+    return pe[Math.min(aumLineView === "avg" ? avgDays - 1 : 0, pe.length - 1)].date;
+  }, [aumOn, valuation, aumLineView, avgDays]);
+  const aumStart = windowStart && peStart ? (peStart > windowStart ? peStart : windowStart) : (windowStart ?? peStart);
   const aumYoy = useMemo(
-    () => (aumYoyAll && windowStart ? aumYoyAll.filter((r) => r.date >= windowStart) : aumYoyAll),
-    [aumYoyAll, windowStart]
+    () => (aumYoyAll && aumStart ? aumYoyAll.filter((r) => r.date >= aumStart) : aumYoyAll),
+    [aumYoyAll, aumStart]
   );
   // Absolute on the AUM basis: the N-day average AUM itself, from the window's start.
   const aumAbs = useMemo(() => {
@@ -865,8 +876,8 @@ function TrendPanel({
       trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr })),
       avgDays
     );
-    return windowStart ? all.filter((r) => r.date >= windowStart) : all;
-  }, [aumOn, amc, avgDays, windowStart]);
+    return aumStart ? all.filter((r) => r.date >= aumStart) : all;
+  }, [aumOn, amc, avgDays, aumStart]);
   // With AUM YoY on, the AMC lines are built from far enough before the
   // window that its first session has N sessions behind it (N sessions ≈
   // 1.5N calendar days with weekends and holidays; 2N + 10 to be safe), put
@@ -926,7 +937,11 @@ function TrendPanel({
   }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months, avgMonths]);
   const gpeRows = useMemo(() => gpePairs?.map((p) => ({ date: p.date, value: p.growth / p.pe })) ?? null, [gpePairs]);
   // PE regressed on the same growth: PE = M × YoY% + C (2026-12-10, the user's ask).
-  const gpeFit = useMemo(() => (gpePairs ? fitPeOnGrowth(gpePairs) : null), [gpePairs]);
+  // At least 60 paired days (daily) or 6 months, as the other correlations here ask.
+  const gpeFit = useMemo(
+    () => (gpePairs ? fitPeOnGrowth(gpePairs, gpeDaily ? MIN_CORRELATION_DAYS : MIN_CORRELATION_MONTHS) : null),
+    [gpePairs, gpeDaily]
+  );
   // R² of the PE-on-AUM-YoY fit at each Avg days value, on this AMC and window
   // (2026-12-11, the user's ask: which averaging fits best).
   const avgDaysFits = useMemo(() => {
