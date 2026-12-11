@@ -42,7 +42,9 @@ import {
   clampAvgDays,
   dailyCorrelation,
   DEFAULT_AVG_DAYS,
-  growthOverPe,
+  fitPeOnAumYoyByAvgDays,
+  fitPeOnGrowth,
+  growthPePairs,
   MAX_AVG_DAYS,
   MIN_AVG_DAYS,
   MIN_CORRELATION_DAYS,
@@ -55,6 +57,7 @@ import { withLiveValuationPoint } from "@/lib/valuation/provisional";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
 import type { IndustryAmfiAumPoint } from "@/lib/aum/industry-amfi-series";
 import { Pct } from "./sections";
+import { GrowthPeRegression } from "./growth-pe-regression";
 
 // The Industry SIP section (below SIP & Score): AMFI's monthly industry SIP
 // as a trend graph — the Summary tab's SIP Contributions Trend in the
@@ -875,16 +878,25 @@ function TrendPanel({
   // the chart's first month on; its first date is the earliest the history allows.
   const aumYoyAll = useMemo(() => (aumSeries ? rollingYoy(aumSeries, avgDays) : null), [aumSeries, avgDays]);
   const aumFirstPossible = aumYoyAll?.[0]?.date ?? null;
+  // For an AMC whose PE starts after the window (a recent listing), the AUM
+  // charts start on the PE line's first date instead (2026-12-11, the user's
+  // ask): its first PE date, i.e. the listing day (the user's pick over the
+  // averaged PE line's first date, which comes N sessions later).
+  const peStart = useMemo(() => {
+    if (!aumOn || !valuation) return null;
+    return valuation.points.find((p) => p.pe !== null && Number.isFinite(p.pe))?.date ?? null;
+  }, [aumOn, valuation]);
+  const aumStart = windowStart && peStart ? (peStart > windowStart ? peStart : windowStart) : (windowStart ?? peStart);
   const aumYoy = useMemo(
-    () => (aumYoyAll && windowStart ? aumYoyAll.filter((r) => r.date >= windowStart) : aumYoyAll),
-    [aumYoyAll, windowStart]
+    () => (aumYoyAll && aumStart ? aumYoyAll.filter((r) => r.date >= aumStart) : aumYoyAll),
+    [aumYoyAll, aumStart]
   );
   // Absolute on the AUM basis: the N-day average AUM itself, from the window's start.
   const aumAbs = useMemo(() => {
     if (!aumSeries) return null;
     const all = rollingAverage(aumSeries, avgDays);
-    return windowStart ? all.filter((r) => r.date >= windowStart) : all;
-  }, [aumSeries, avgDays, windowStart]);
+    return aumStart ? all.filter((r) => r.date >= aumStart) : all;
+  }, [aumSeries, avgDays, aumStart]);
   // With AUM YoY on, the AMC lines are built from far enough before the
   // window that its first session has N sessions behind it (N sessions ≈
   // 1.5N calendar days with weekends and holidays; 2N + 10 to be safe), put
@@ -926,22 +938,32 @@ function TrendPanel({
   // YoY drawn at each month (so a lead / lag carries through) against that
   // month's average PE (Monthly) or each day's PE (Daily).
   const gpeDaily = aumOn || lineView === "daily";
-  const gpeRows = useMemo(() => {
+  const gpePairs = useMemo(() => {
     const pe = lines.pe;
     if (!gpeOn || !pe) return null;
     if (aumOn) {
       const g = new Map((aumYoy ?? []).map((r) => [r.date, r.value]));
-      return growthOverPe(pe, (d) => g.get(d));
+      return growthPePairs(pe, (d) => g.get(d));
     }
     const sipAt = new Map(plotted.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const])));
-    if (lineView === "daily") return growthOverPe(pe, (d) => sipAt.get(d.slice(0, 7)));
+    if (lineView === "daily") return growthPePairs(pe, (d) => sipAt.get(d.slice(0, 7)));
     const peMonthly = rollMonthlyAverages(completeMonthlyAverages(pe, runningMonth), avgMonths);
     const monthRows = months.flatMap((m) => {
       const v = peMonthly.get(m);
       return v === undefined ? [] : [{ date: m, value: v }];
     });
-    return growthOverPe(monthRows, (m) => sipAt.get(m));
+    return growthPePairs(monthRows, (m) => sipAt.get(m));
   }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months, avgMonths]);
+  const gpeRows = useMemo(() => gpePairs?.map((p) => ({ date: p.date, value: p.growth / p.pe })) ?? null, [gpePairs]);
+  // PE regressed on the same growth: PE = M × YoY% + C (2026-12-10, the user's ask).
+  const gpeFit = useMemo(() => (gpePairs ? fitPeOnGrowth(gpePairs) : null), [gpePairs]);
+  // R² of the PE-on-AUM-YoY fit at each Avg days value, on this AMC and window
+  // (2026-12-11, the user's ask: which averaging fits best).
+  const avgDaysFits = useMemo(() => {
+    if (!aumOn || !gpeOn || !amc || !valuation || !aumSeries) return null;
+    const pe = peDailySeries(withLiveValuationPoint(valuation.points, amc.entry.stockPriceSeries.at(-1), amc.entry.stockPriceSeries), null);
+    return fitPeOnAumYoyByAvgDays(aumSeries, pe, windowStart, aumLineView === "avg");
+  }, [aumOn, gpeOn, amc, valuation, aumSeries, windowStart, aumLineView]);
   const overlayKeys = COMPARE_KEYS;
   const stickyTop = useSiteHeaderHeight();
   const [pinned, setPinned] = usePinnedControls();
@@ -1283,6 +1305,21 @@ function TrendPanel({
               avgMonths={avgMonths}
             />
           ))}
+      {amc && gpeOn && (
+        <GrowthPeRegression
+          amcName={amc.name}
+          growthName={aumOn ? (indOn ? `${aumName} AUM YoY` : "AUM YoY") : `${flowTitle} YoY`}
+          fit={gpeFit}
+          daily={gpeDaily}
+          when={gpeDaily ? dayText : monthLabel}
+          tick={gpeDaily ? dayLabel : monthShortLabel}
+          avgDaysFits={avgDaysFits}
+          avgDays={aumOn ? avgDays : null}
+          onPickAvgDays={(d) => setAvgText(String(d))}
+          failed={Boolean(valuationError) && !valuation}
+          loading={!valuation && !valuationError}
+        />
+      )}
       {amc && gpeOn && (
         <GrowthPeChart
           title={`${aumOn ? `${aumName} AUM YoY` : `${flowTitle} YoY`} ÷ PE · ${amc.name}`}

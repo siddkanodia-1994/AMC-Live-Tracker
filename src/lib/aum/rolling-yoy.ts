@@ -125,8 +125,112 @@ export function dailyCorrelation(a: readonly DatedValue[], b: readonly DatedValu
  * `growthAt` finds. PE ≤ 0 is left out.
  */
 export function growthOverPe(pe: readonly DatedValue[], growthAt: (date: string) => number | null | undefined): DatedValue[] {
+  return growthPePairs(pe, growthAt).map((p) => ({ date: p.date, value: p.growth / p.pe }));
+}
+
+/** One dated (growth in % points, PE) pair: the inputs to Growth ÷ PE. */
+export interface GrowthPePair {
+  date: string;
+  growth: number;
+  pe: number;
+}
+
+/** The (growth % points, PE) pairs behind growthOverPe, on the same dates. */
+export function growthPePairs(pe: readonly DatedValue[], growthAt: (date: string) => number | null | undefined): GrowthPePair[] {
   return pe.flatMap((p) => {
     const g = growthAt(p.date);
-    return g === null || g === undefined || !(p.value > 0) ? [] : [{ date: p.date, value: (g * 100) / p.value }];
+    return g === null || g === undefined || !(p.value > 0) ? [] : [{ date: p.date, growth: g * 100, pe: p.value }];
+  });
+}
+
+/** Fewer pairs than this and no PE-on-growth fit is shown. */
+export const MIN_GROWTH_PE_FIT = 6;
+
+export interface GrowthPeFit {
+  /** PE points per 1 % point of YoY growth. */
+  slope: number;
+  intercept: number;
+  r: number;
+  r2: number;
+  n: number;
+  /** The fitted pairs, each with the line's PE at its growth. */
+  points: (GrowthPePair & { model: number })[];
+}
+
+/**
+ * Least-squares line of PE on YoY growth (2026-12-10, the user's ask):
+ * PE = slope × growth (% points) + intercept, over the given pairs. Null
+ * with too few pairs or no spread in growth or PE.
+ */
+export function fitPeOnGrowth(pairs: readonly GrowthPePair[], minPairs: number = MIN_GROWTH_PE_FIT): GrowthPeFit | null {
+  const n = pairs.length;
+  if (n < minPairs) return null;
+  let mx = 0;
+  let my = 0;
+  for (const p of pairs) {
+    mx += p.growth;
+    my += p.pe;
+  }
+  mx /= n;
+  my /= n;
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const p of pairs) {
+    const dx = p.growth - mx;
+    const dy = p.pe - my;
+    sxx += dx * dx;
+    syy += dy * dy;
+    sxy += dx * dy;
+  }
+  if (!(sxx > 0) || !(syy > 0)) return null;
+  const slope = sxy / sxx;
+  const intercept = my - slope * mx;
+  const r = sxy / Math.sqrt(sxx * syy);
+  return {
+    slope,
+    intercept,
+    r,
+    r2: r * r,
+    n,
+    points: pairs.map((p) => ({ ...p, model: slope * p.growth + intercept })),
+  };
+}
+
+/** The Avg days values the PE-on-AUM-YoY fit is tried at (2026-12-11, the user's ask). */
+export const AVG_DAYS_SWEEP = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 250] as const;
+
+export interface AvgDaysFit {
+  days: number;
+  r: number;
+  r2: number;
+  n: number;
+}
+
+/**
+ * The PE-on-AUM-YoY fit redone at each Avg days value, the way the Industry
+ * SIP tab builds it: AUM YoY on an N-session average from `windowStart`, PE
+ * (on the same N-session average when `averagePe`, as in the Avg view) from
+ * the same lookback, paired by date. An Avg days value with fewer than
+ * MIN_GROWTH_PE_FIT pairs is left out (the user kept the 6-point minimum).
+ */
+export function fitPeOnAumYoyByAvgDays(
+  aum: readonly DatedValue[],
+  pe: readonly DatedValue[],
+  windowStart: string | null,
+  averagePe: boolean,
+  daysList: readonly number[] = AVG_DAYS_SWEEP
+): AvgDaysFit[] {
+  return daysList.flatMap((days) => {
+    const all = rollingYoy(aum, days);
+    const yoy = windowStart ? all.filter((r) => r.date >= windowStart) : all;
+    const from = yoy[0]?.date;
+    if (!from) return [];
+    const lookback = windowStart ? addDays(windowStart, -(2 * days + 10)) : null;
+    const peIn = lookback ? pe.filter((r) => r.date >= lookback) : pe;
+    const peRows = (averagePe ? rollingAverage(peIn, days) : peIn).filter((r) => r.date >= from);
+    const g = new Map(yoy.map((r) => [r.date, r.value]));
+    const fit = fitPeOnGrowth(growthPePairs(peRows, (d) => g.get(d)));
+    return fit ? [{ days, r: fit.r, r2: fit.r2, n: fit.n }] : [];
   });
 }

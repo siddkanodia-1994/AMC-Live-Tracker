@@ -15,7 +15,7 @@ function pct1(v: number): string {
   return `${Math.abs(v * 100).toFixed(1)}%`;
 }
 
-export function FitStatGrid({ r, r2 }: { r: number | null; r2: number | null }) {
+export function FitStatGrid({ r, r2, explains = "of the price move explained" }: { r: number | null; r2: number | null; explains?: string }) {
   // The badge judges the figure as shown, so 69.95% (shown 70.0%) reads Strong.
   const strength = fitStrength(r === null ? null : Math.round(r * 1000) / 1000);
   return (
@@ -30,7 +30,7 @@ export function FitStatGrid({ r, r2 }: { r: number | null; r2: number | null }) 
         <div className="aa-fit-tile">
           <div className="aa-fit-k">R²</div>
           <div className="aa-fit-v">{r2 === null ? "—" : pct1(r2)}</div>
-          <div className="aa-fit-s">{r2 === null ? "" : "of the price move explained"}</div>
+          <div className="aa-fit-s">{r2 === null ? "" : explains}</div>
         </div>
       </div>
     </div>
