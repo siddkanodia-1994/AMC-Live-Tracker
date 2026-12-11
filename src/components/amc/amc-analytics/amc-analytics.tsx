@@ -252,7 +252,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   // The Industry pick falls back to the first AMC outside AUM Summary (and
   // comes back when AUM Summary is reopened).
   const slug = pickedSlug === INDUSTRY_SLUG && section !== "summary" ? AMC_TABS[0].slug : pickedSlug;
-  const { data: industry, error: industryError } = useIndustryAmfiAum(section === "summary");
+  const { data: industry, error: industryError } = useIndustryAmfiAum(section === "summary" || section === "industry-sip");
   const markOf = usePrivateMark();
   // AMFI's industry-wide SIP: the strip shows the latest industry SIP; the AMC
   // tabs stay (2026-12-03) and pick whose lines the Compare toggles stack under it.
@@ -601,6 +601,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
                         }
                       : null
                   }
+                  industry={industry ? { points: industry.points, lastAmfiMonth: industry.lastAmfiMonth } : null}
                 />
               ) : industryOn ? (
                 industryModels && model && selections ? (
