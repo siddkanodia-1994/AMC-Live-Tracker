@@ -14,6 +14,7 @@ const OWNER_ONLY_ROUTES = [
   "sip-industry-override",
   "sip-industry-estimate-toggle",
   "stock-correlation-defaults",
+  "industry-sip-view-defaults",
 ];
 
 describe("AMC Analytics shared writes", () => {

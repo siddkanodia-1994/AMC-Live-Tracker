@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
+import { toast } from "sonner";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { allRangeLabel, fromRangeLabel, longerThanDataNote, type FitHistoryWindow } from "@/lib/amc-stock/fit-section-inputs";
 import type { AmcStockCorrelationEntry } from "@/lib/amc-stock/correlation-summary";
@@ -57,6 +59,13 @@ import { withLiveValuationPoint } from "@/lib/valuation/provisional";
 import { useAmcValuation } from "@/hooks/use-amc-valuation";
 import type { IndustryAmfiAumPoint } from "@/lib/aum/industry-amfi-series";
 import { Pct } from "./sections";
+import { useOwnerSession, markSignedOut } from "@/hooks/use-owner-session";
+import {
+  DEFAULT_INDUSTRY_SIP_VIEW_SETTINGS,
+  type IndustrySipViewSettings,
+  type SipFlowKey,
+  type SipTrendBasis,
+} from "@/lib/aum/industry-sip-view-settings";
 import { GrowthPeRegression } from "./growth-pe-regression";
 
 // The Industry SIP section (below SIP & Score): AMFI's monthly industry SIP
@@ -150,7 +159,7 @@ export interface SipIndustryAum {
 }
 
 /** What the trend chart draws: industry SIP, the AMC's AUM, the industry's AUM, or a flow. */
-type Basis = "sip" | "aum" | "ind" | FlowKey;
+type Basis = SipTrendBasis;
 
 // Compare offers these two only (2026-12-07, the user's call): the Regression
 // ratio line was taken off both the SIP and the AUM YoY charts.
@@ -180,7 +189,7 @@ const signed = (r: number) => `${r >= 0 ? "+" : "−"}${Math.abs(r).toFixed(2)}`
 // The SIP chart and the AMC charts share one cursor in Monthly view (same months, same order).
 const SYNC_ID = "industry-sip-compare";
 // The monthly flow charts on the trend's Chart dropdown.
-type FlowKey = "sip" | "netflow" | "bulk";
+type FlowKey = SipFlowKey;
 const FLOW_NAME: Record<FlowKey, string> = { sip: "SIP", netflow: "Net flow", bulk: "Bulk flow" };
 const FLOW_TITLE: Record<FlowKey, string> = {
   sip: "Industry SIP",
@@ -735,6 +744,8 @@ function TrendPanel({
   allWindow,
   amc,
   industry,
+  initial,
+  onSaved,
 }: {
   points: readonly MonthlyFlowPoint[];
   latest: string;
@@ -742,25 +753,26 @@ function TrendPanel({
   allWindow: FitHistoryWindow | null;
   amc: SipCompareAmc | null;
   industry: SipIndustryAum | null;
+  /** The owner's saved controls (or the view's defaults): what the tab opens on. */
+  initial: IndustrySipViewSettings;
+  onSaved: (s: IndustrySipViewSettings) => void;
 }) {
+  // A saved Range wins over following the Ratio / Regression period.
+  const baseRange = initial.range ?? followRange;
   const [picked, setPicked] = useState<{
     range: RangeOption;
     under: RangeOption;
   } | null>(null);
-  const range = picked && picked.under === followRange ? picked.range : followRange;
-  const setRange = (v: RangeOption) => setPicked({ range: v, under: followRange });
+  const range = picked && picked.under === baseRange ? picked.range : baseRange;
+  const setRange = (v: RangeOption) => setPicked({ range: v, under: baseRange });
   // YoY % opens first (2026-12-03, the user's call); Absolute is one click away.
-  const [mode, setMode] = useState<"abs" | "yoy">("yoy");
+  const [mode, setMode] = useState<"abs" | "yoy">(initial.mode);
   // Opens with the PE chart only, in Monthly view (2026-12-03, the user's call).
-  const [shown, setShown] = useState<Record<SipOverlayKey, boolean>>({
-    ratio: false,
-    regression: false,
-    pe: true,
-  });
-  const [lineView, setLineView] = useState<"monthly" | "daily">("monthly");
+  const [shown, setShown] = useState<Record<SipOverlayKey, boolean>>(initial.shown);
+  const [lineView, setLineView] = useState<"monthly" | "daily">(initial.lineView);
   // On the AUM YoY chart the PE / Ratio lines are on the same N-day average,
   // or each day's own value (2026-12-07, the user's toggle).
-  const [aumLineView, setAumLineView] = useState<"avg" | "daily">("avg");
+  const [aumLineView, setAumLineView] = useState<"avg" | "daily">(initial.aumLineView);
   // What the trend chart draws (2026-12-07, the user's dropdown): industry SIP,
   // or the selected AMC's daily AUM on an N-day average (Avg days is typed).
   // Net flows added 2026-12-08 (the user's call): industry equity net flows, drawn like the SIP.
@@ -769,8 +781,8 @@ function TrendPanel({
   // Industry AUM YoY added 2026-12-10 (the user's call): the industry's
   // AMFI-anchored daily AUM (the AUM Summary's Industry tab), drawn exactly
   // like the AMC's, with an Equity / Total toggle (opens on Equity).
-  const [basis, setBasis] = useState<Basis>("sip");
-  const [indKind, setIndKind] = useState<"equity" | "total">("equity");
+  const [basis, setBasis] = useState<Basis>(initial.basis);
+  const [indKind, setIndKind] = useState<"equity" | "total">(initial.indKind);
   const indOn = basis === "ind" && !!industry && industry.points.length > 0;
   const aumOn = (basis === "aum" && amc !== null) || indOn;
   const flowKey: FlowKey = basis === "aum" || basis === "ind" ? "sip" : basis;
@@ -788,9 +800,9 @@ function TrendPanel({
   // The monthly charts average whole months: Avg months, typed, each chart its
   // own box (2026-12-08, the user's call: SIP opens on 1, net and bulk flows on 3).
   const [monthsText, setMonthsText] = useState<Record<FlowKey, string>>({
-    sip: String(DEFAULT_AVG_MONTHS),
-    netflow: String(DEFAULT_NET_FLOW_AVG_MONTHS),
-    bulk: String(DEFAULT_BULK_FLOW_AVG_MONTHS),
+    sip: String(initial.avgMonths.sip),
+    netflow: String(initial.avgMonths.netflow),
+    bulk: String(initial.avgMonths.bulk),
   });
   const avgMonthsText = monthsText[flowKey];
   const setAvgMonthsText = (v: string) => setMonthsText((t) => ({ ...t, [flowKey]: v }));
@@ -801,7 +813,7 @@ function TrendPanel({
       ),
     [avgMonthsText, flowKey]
   );
-  const [avgText, setAvgText] = useState(String(DEFAULT_AVG_DAYS));
+  const [avgText, setAvgText] = useState(String(initial.avgDays));
   // An empty or zero box (mid-typing) keeps the default rather than jumping to a 1-day window.
   const avgDays = useMemo(
     () => clampAvgDays(avgText.trim() === "" || Number(avgText) === 0 ? DEFAULT_AVG_DAYS : Number(avgText)),
@@ -809,7 +821,7 @@ function TrendPanel({
   );
   const anyShown = COMPARE_KEYS.some((k) => shown[k]);
   // Growth ÷ PE: on by default (2026-12-07, the user's call); needs the PE data even with the PE chart off.
-  const [gpeOn, setGpeOn] = useState(true);
+  const [gpeOn, setGpeOn] = useState(initial.gpeOn);
   const { data: valuation, error: valuationError } = useAmcValuation(amc && (shown.pe || gpeOn) ? amc.slug : null);
   const full = useMemo(() => buildMonthlyFlowSeries(points, FLOW_METRIC[flowKey], avgMonths), [points, flowKey, avgMonths]);
   const startKey = allWindow ? monthKey(allWindow.from) : null;
@@ -854,7 +866,7 @@ function TrendPanel({
   // shows the SIP being compared with the AMC lines' same month. Taken from
   // the whole history, so a shift can bring in SIP from before the window.
   // The bands, Mean and Z-score stay those of the months as published.
-  const [sipShift, setSipShift] = useState(0);
+  const [sipShift, setSipShift] = useState(initial.sipShift);
   const sipYoyAll = useMemo(() => new Map(full.flatMap((p) => (p.yoyPct === null ? [] : [[p.key, p.yoyPct] as const]))), [full]);
   const plotted = useMemo(() => {
     if (sipShift === 0) return series;
@@ -967,6 +979,54 @@ function TrendPanel({
   const overlayKeys = COMPARE_KEYS;
   const stickyTop = useSiteHeaderHeight();
   const [pinned, setPinned] = usePinnedControls();
+  // Save (owner only, 2026-12-11, the user's ask): every viewer's tab opens on
+  // the controls as they are now. The Range is saved only once it was picked
+  // here; otherwise the tab keeps following the Ratio / Regression period.
+  const { owner } = useOwnerSession();
+  const viewNow = useMemo<IndustrySipViewSettings>(
+    () => ({
+      basis,
+      indKind,
+      mode,
+      range: picked && picked.under === baseRange ? picked.range : initial.range,
+      avgDays,
+      avgMonths: Object.fromEntries(
+        (["sip", "netflow", "bulk"] as const).map((k) => [
+          k,
+          clampAvgMonths(monthsText[k].trim() === "" || Number(monthsText[k]) === 0 ? FLOW_DEFAULT_MONTHS[k] : Number(monthsText[k])),
+        ])
+      ) as Record<FlowKey, number>,
+      shown,
+      gpeOn,
+      lineView,
+      aumLineView,
+      sipShift,
+    }),
+    [basis, indKind, mode, picked, baseRange, initial.range, avgDays, monthsText, shown, gpeOn, lineView, aumLineView, sipShift]
+  );
+  const [savedNow, setSavedNow] = useState<IndustrySipViewSettings>(initial);
+  const unchanged = JSON.stringify(viewNow) === JSON.stringify(savedNow);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(VIEW_DEFAULTS_KEY, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(viewNow),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 403) await markSignedOut();
+      if (!res.ok) throw new Error(body.error ?? "Save failed");
+      setSavedNow(viewNow);
+      onSaved(viewNow);
+      toast.success("Saved: the Industry SIP tab now opens like this for everyone");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Save failed");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <section className="pl-panel is-trend" aria-label="Industry SIP trend">
@@ -1083,6 +1143,23 @@ function TrendPanel({
               {pinned ? "Unpin controls" : "Pin controls"}
             </button>
           </span>
+          {owner && (
+            <span className="is-seg is-save">
+              <button
+                type="button"
+                aria-pressed={unchanged}
+                disabled={saving || unchanged}
+                onClick={save}
+                title={
+                  unchanged
+                    ? "This is the saved view: every viewer's Industry SIP tab opens like this."
+                    : "Save these controls (Chart, Avg days, Range, mode, toggles and Compare lines) as the view every viewer's Industry SIP tab opens on."
+                }
+              >
+                {saving ? "Saving…" : unchanged ? "Saved view" : "Save view"}
+              </button>
+            </span>
+          )}
         </div>
         <div className="is-ctrl">
           <span>Compare {amc ? amc.name : ""}</span>
@@ -1428,6 +1505,14 @@ function LedgerPanel({ points }: { points: readonly MonthlyFlowPoint[] }) {
   );
 }
 
+const VIEW_DEFAULTS_KEY = "/api/industry-sip-view-defaults";
+
+async function viewDefaultsFetcher(url: string): Promise<{ settings: IndustrySipViewSettings }> {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Request failed with status ${res.status}`);
+  return res.json();
+}
+
 export function IndustrySipView({
   points,
   followRange,
@@ -1445,12 +1530,29 @@ export function IndustrySipView({
   /** The industry's AMFI-anchored daily AUM (the AUM Summary's Industry tab). */
   industry?: SipIndustryAum | null;
 }) {
-  if (!points) return <p className="aa-note">Loading AMFI&apos;s industry SIP…</p>;
+  // The owner's saved controls; the trend waits for them so it opens on them
+  // (a failed read opens on the view's own defaults).
+  const { data: saved, error: savedError, mutate: mutateSaved } = useSWR<{ settings: IndustrySipViewSettings }>(
+    VIEW_DEFAULTS_KEY,
+    viewDefaultsFetcher,
+    { revalidateOnFocus: false }
+  );
+  if (!points || (!saved && !savedError)) return <p className="aa-note">Loading AMFI&apos;s industry SIP…</p>;
   if (points.length === 0) return <p className="aa-note">No industry SIP data yet.</p>;
+  const initial = saved?.settings ?? DEFAULT_INDUSTRY_SIP_VIEW_SETTINGS;
   const latest = monthKey([...points].sort((a, b) => (a.monthEndDate < b.monthEndDate ? -1 : 1)).at(-1)!.monthEndDate);
   return (
     <div className="is-view">
-      <TrendPanel points={points} latest={latest} followRange={followRange} allWindow={allWindow} amc={amc} industry={industry} />
+      <TrendPanel
+        points={points}
+        latest={latest}
+        followRange={followRange}
+        allWindow={allWindow}
+        amc={amc}
+        industry={industry}
+        initial={initial}
+        onSaved={(settings) => void mutateSaved({ settings }, { revalidate: false })}
+      />
       <LedgerPanel points={points} />
       <p className="aa-note">
         Monthly SIP contributions across all mutual funds, as published by AMFI.
