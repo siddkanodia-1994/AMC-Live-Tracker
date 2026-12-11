@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildPeriodLedger, formatLedgerPct, ledgerChange, LEDGER_WINDOWS, type LedgerPeriodKind, type LedgerWindow, type PeriodLedger } from "@/lib/aum/period-ledger";
+import { fyNumber, projectFyAverage } from "@/lib/aum/fy-projection";
 import { indexLedgerPoints, latestWithChange } from "@/lib/indices/index-series";
+import { nextQuarterLabel, yearAgoQuarterLabel } from "@/components/amc/amc-analytics/aum-summary-ledger";
 import { SUMMARY_INDICES, type IndexHistoryPayload, type IndexLivePayload, type SummaryIndex, type SummaryIndexKey } from "@/lib/indices/summary-indices";
 
 // AMC Analytics → INDICES → Index Summary: AUM Summary's period table with
@@ -61,18 +63,32 @@ function IndexPeriodTable({
   model,
   selections,
   onSelect,
+  projectNext,
 }: {
   model: PeriodLedger;
   selections: Selections;
   onSelect: (kind: LedgerPeriodKind, row: number, label: string) => void;
+  projectNext: boolean;
 }) {
   const lists: Record<LedgerPeriodKind, string[]> = { fy: model.fys, q: model.quarters, m: model.months };
   const val = "Avg close";
 
+  // Projection, as on AUM Summary: the exit level (today's live level, or the
+  // last close) taken as the next quarter's average, and the current FY's
+  // average with the exit level held for every trading day left to 31 Mar.
+  const projLabel = nextQuarterLabel(model.quarters.at(-1));
+  const showProj = projectNext && projLabel != null;
+  const exit = model.tail(1).value;
+  const projValue = showProj ? exit : null;
+  const curFyLabel = model.fys.at(-1) ?? null;
+  const curFy = fyNumber(curFyLabel);
+  const fyProj = showProj && curFy != null ? projectFyAverage(model.period("fy", curFyLabel), exit, model.lastDate, curFy) : null;
+  const prevFyValue = curFy != null ? model.period("fy", `FY ${curFy - 1}`).value : null;
+
   const selRows = (kind: LedgerPeriodKind) => {
     const labels = selections[kind];
     const w0 = model.period(kind, labels[0]);
-    return labels.map((label, r) => {
+    const rows = labels.map((label, r) => {
       const w = r === 0 ? w0 : model.period(kind, label);
       return (
         <tr key={`${kind}-${r}`} className={r === 0 ? "pl-cur" : undefined}>
@@ -94,10 +110,39 @@ function IndexPeriodTable({
             <Num w={w} />
           </td>
           <td className="pl-c-chg">{r === 0 ? null : <Badge change={ledgerChange(w0.value, w.value)} />}</td>
-          <td />
+          {kind === "q" && showProj && label !== yearAgoQuarterLabel(labels[0]) ? (
+            <td className="pl-c-chg">
+              <Badge change={ledgerChange(projValue, w.value)} />
+            </td>
+          ) : (
+            <td />
+          )}
         </tr>
       );
     });
+    // The projected quarter's year-ago quarter joins in time order, so the right column carries its YoY too.
+    const ya = kind === "q" && showProj ? yearAgoQuarterLabel(projLabel) : null;
+    if (ya && model.quarters.includes(ya) && !labels.includes(ya)) {
+      const w = model.period("q", ya);
+      const at = labels.findIndex((l) => model.quarters.indexOf(l) < model.quarters.indexOf(ya));
+      rows.splice(
+        at < 1 ? rows.length : at,
+        0,
+        <tr key="q-proj-ya" className="pl-proj-ya">
+          <td>{ya}</td>
+          <td>
+            <Num w={w} />
+          </td>
+          <td className="pl-c-chg">
+            <Badge change={ledgerChange(w0.value, w.value)} />
+          </td>
+          <td className="pl-c-chg">
+            <Badge change={ledgerChange(projValue, w.value)} />
+          </td>
+        </tr>
+      );
+    }
+    return rows;
   };
 
   const plainRow = (key: string, label: string, w: LedgerWindow, opts: { cur?: boolean; muted?: boolean; chg?: number | null; chg2?: number | null } = {}) => (
@@ -128,10 +173,42 @@ function IndexPeriodTable({
       </colgroup>
       <tbody className="pl-sec">
         <HeaderRow cells={[{ text: "Financial Year" }, { text: val }, { text: "YoY %" }, { text: "" }]} />
+        {fyProj && curFy != null ? (
+          <tr
+            className="pl-cur pl-proj"
+            title={`Projection: FY ${curFy} so far (${fyProj.observedDays} trading days) plus the exit level for the ${fyProj.remainingDays} trading days left to 31 Mar ${curFy}`}
+          >
+            <td>FY {curFy} (proj.)</td>
+            <td>
+              <span className="pl-num">{fmtLevel(fyProj.value)}</span>
+            </td>
+            <td className="pl-c-chg">
+              <Badge change={ledgerChange(fyProj.value, prevFyValue)} />
+            </td>
+            <td className="pl-c-chg" />
+          </tr>
+        ) : null}
         {selRows("fy")}
       </tbody>
       <tbody className="pl-sec">
-        <HeaderRow cells={[{ text: "Quarter>>" }, { text: val }, { text: "QoQ %" }, { text: "" }]} />
+        <HeaderRow
+          cells={[
+            { text: "Quarter>>" },
+            { text: val },
+            { text: "QoQ %" },
+            showProj ? { text: "vs Proj.", title: `${projLabel} projected (exit level) vs each quarter` } : { text: "" },
+          ]}
+        />
+        {showProj ? (
+          <tr className="pl-cur pl-proj" title={`Projection: the exit level held as the ${projLabel} average`}>
+            <td>{projLabel} (proj.)</td>
+            <td>
+              <span className="pl-num">{fmtLevel(projValue)}</span>
+            </td>
+            <td className="pl-c-chg" />
+            <td className="pl-c-chg" />
+          </tr>
+        ) : null}
         {selRows("q")}
       </tbody>
       <tbody className="pl-sec">
@@ -190,6 +267,7 @@ export function IndicesSection() {
   const { data: live } = useSWR<IndexLivePayload>("/api/indices/live", fetchJson, { refreshInterval: 60_000 });
   const [tab, setTab] = useState<string>(BROAD);
   const [selections, setSelections] = useState<Selections | null>(null);
+  const [projectNext, setProjectNext] = useState(false);
 
   const models = useMemo(() => {
     if (!history) return null;
@@ -234,7 +312,7 @@ export function IndicesSection() {
   );
 
   const tablePanel = (m: IndexModel) =>
-    selections ? <IndexPeriodTable model={m.model} selections={selections} onSelect={onSelect} /> : null;
+    selections ? <IndexPeriodTable model={m.model} selections={selections} onSelect={onSelect} projectNext={projectNext} /> : null;
 
   return (
     <>
@@ -289,6 +367,10 @@ export function IndicesSection() {
             <section className="pl-panel" aria-label={tab === BROAD ? "Broad market indices" : shown[0]?.name}>
               <div className="pl-band">
                 {tab === BROAD ? "Broad market indices" : shown[0]?.name} <span className="pl-band-unit">index points · daily avg of closes</span>
+                <label className="pl-band-toggle pl-band-toggle--next" title="Add the next quarter, taking the exit level (today's live level, or the last close) as its average">
+                  <input type="checkbox" checked={projectNext} onChange={(e) => setProjectNext(e.target.checked)} />
+                  Project {nextQuarterLabel(anchor?.quarters.at(-1)) ?? "next quarter"}
+                </label>
               </div>
               {tab === BROAD ? (
                 [0, 2].map((start) => (
@@ -310,6 +392,9 @@ export function IndicesSection() {
               {lastDate ? `, data to ${lastDate}` : ""}. Closes come from the Nifty Macro dashboard&apos;s daily NSE history (from 1 Apr 2022);
               during market hours today&apos;s live level counts as the latest day until the day&apos;s close is stored. Muhurat before 2026 and DR
               test sessions are left out, as in AUM Summary.
+              {projectNext
+                ? " Projection: the exit level (today's live level, or the last close) is taken as the next quarter's average, and held for every trading day left in the financial year."
+                : ""}
             </p>
           </div>
         )}
