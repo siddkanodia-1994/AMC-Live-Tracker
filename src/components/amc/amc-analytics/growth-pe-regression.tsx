@@ -3,15 +3,15 @@
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { AsideCard } from "@/components/amc/regression-deep-dive";
 import { dateShade } from "@/components/amc/regression-scatter-chart";
-import type { GrowthPeFit } from "@/lib/aum/rolling-yoy";
+import type { AvgDaysFit, GrowthPeFit } from "@/lib/aum/rolling-yoy";
 import { FitStatGrid } from "./fit-stat-strip";
 
 // PE regressed on YoY growth (2026-12-10, the user's ask): above the
 // Growth ÷ PE chart, the least-squares line PE = M × YoY% + C over the same
 // (growth, PE) pairs that chart divides, laid out like the AMC Analytics
 // Regression card (headline vs model, equation, n / fit line, Corr and R²
-// tiles) without its pass / warn diagnostic tiles, then the scatter with the
-// fitted line and PE actual vs model over time. Colours match the share
+// tiles) without its pass / warn diagnostic tiles, then PE actual vs model over
+// time and, below it, the scatter with the fitted line (2026-12-11, the user's order). Colours match the share
 // price regression's charts so "the fit" reads the same across tabs.
 
 const FIT_LINE = "#3B63C9";
@@ -77,6 +77,9 @@ export function GrowthPeRegression({
   daily,
   when,
   tick,
+  avgDaysFits = null,
+  avgDays = null,
+  onPickAvgDays,
   failed,
   loading,
 }: {
@@ -89,6 +92,11 @@ export function GrowthPeRegression({
   when: (key: string) => string;
   /** Short x-axis label for a point's key. */
   tick: (key: string) => string;
+  /** AUM YoY only: the fit's R² at each Avg days value, to pick the best averaging. */
+  avgDaysFits?: AvgDaysFit[] | null;
+  /** The Avg days in use (AUM YoY only). */
+  avgDays?: number | null;
+  onPickAvgDays?: (days: number) => void;
   failed: boolean;
   loading: boolean;
 }) {
@@ -141,8 +149,49 @@ export function GrowthPeRegression({
         <div className="font-mono text-[11px] leading-relaxed text-muted-foreground">
           n {fit.n} {unit} · fitted {when(rows[0].date)} → {when(latest.date)} · R² {fit.r2.toFixed(2)}, r {fit.r.toFixed(2)} (in-sample) · YoY in % points
         </div>
+        {avgDaysFits && avgDaysFits.length > 0 && <AvgDaysStrip fits={avgDaysFits} current={avgDays} onPick={onPickAvgDays} />}
       </AsideCard>
 
+      <div className="space-y-1 rounded-lg border bg-card p-4">
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">PE: actual vs model</p>
+        <div className="h-[300px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <ComposedChart data={rows} margin={{ top: 8, right: 16, left: 8, bottom: 4 }}>
+              <CartesianGrid strokeDasharray="3 3" className="stroke-border" vertical={false} />
+              <XAxis dataKey="date" tickFormatter={tick} tick={{ fontSize: 11 }} minTickGap={daily ? 40 : 24} />
+              <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `${v.toFixed(0)}x`} width={48} tick={{ fontSize: 12 }} />
+              <Tooltip
+                content={(p) => {
+                  const row = p.active ? (p.payload?.[0]?.payload as Row | undefined) : undefined;
+                  return row ? <PointTip row={row} when={when} /> : null;
+                }}
+              />
+              <Area dataKey="rich" stroke="none" fill={RICH_FILL} fillOpacity={0.85} isAnimationActive={false} connectNulls={false} />
+              <Area dataKey="cheap" stroke="none" fill={CHEAP_FILL} fillOpacity={0.85} isAnimationActive={false} connectNulls={false} />
+              <Line dataKey="model" stroke={FIT_LINE} strokeWidth={2} strokeDasharray="5 3" dot={false} isAnimationActive={false} />
+              <Line dataKey="pe" stroke="#111827" strokeWidth={2} dot={false} isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-5 border-t-2" style={{ borderColor: "#111827" }} />
+            Actual PE
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: FIT_LINE }} />
+            Model PE
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block size-3 rounded-sm" style={{ backgroundColor: RICH_FILL }} />
+            Above model
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="inline-block size-3 rounded-sm" style={{ backgroundColor: CHEAP_FILL }} />
+            Below model
+          </span>
+        </div>
+      </div>
       <div className="space-y-1 rounded-lg border bg-card p-4">
         <p className="text-xs text-muted-foreground">
           <span className="font-semibold tracking-wide uppercase">{growthName} → PE</span> · each {daily ? "day" : "month"}, shaded by date
@@ -202,45 +251,38 @@ export function GrowthPeRegression({
         </div>
       </div>
 
-      <div className="space-y-1 rounded-lg border bg-card p-4">
-        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">PE: actual vs model</p>
-        <div className="h-[300px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={rows} margin={{ top: 8, right: 16, left: 8, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-border" vertical={false} />
-              <XAxis dataKey="date" tickFormatter={tick} tick={{ fontSize: 11 }} minTickGap={daily ? 40 : 24} />
-              <YAxis domain={["auto", "auto"]} tickFormatter={(v: number) => `${v.toFixed(0)}x`} width={48} tick={{ fontSize: 12 }} />
-              <Tooltip
-                content={(p) => {
-                  const row = p.active ? (p.payload?.[0]?.payload as Row | undefined) : undefined;
-                  return row ? <PointTip row={row} when={when} /> : null;
-                }}
-              />
-              <Area dataKey="rich" stroke="none" fill={RICH_FILL} fillOpacity={0.85} isAnimationActive={false} connectNulls={false} />
-              <Area dataKey="cheap" stroke="none" fill={CHEAP_FILL} fillOpacity={0.85} isAnimationActive={false} connectNulls={false} />
-              <Line dataKey="model" stroke={FIT_LINE} strokeWidth={2} strokeDasharray="5 3" dot={false} isAnimationActive={false} />
-              <Line dataKey="pe" stroke="#111827" strokeWidth={2} dot={false} isAnimationActive={false} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-        <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block w-5 border-t-2" style={{ borderColor: "#111827" }} />
-            Actual PE
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block w-5 border-t-2 border-dashed" style={{ borderColor: FIT_LINE }} />
-            Model PE
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block size-3 rounded-sm" style={{ backgroundColor: RICH_FILL }} />
-            Above model
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="inline-block size-3 rounded-sm" style={{ backgroundColor: CHEAP_FILL }} />
-            Below model
-          </span>
-        </div>
+    </div>
+  );
+}
+
+// R² of the same fit at each Avg days value (AUM YoY only), best one marked;
+// a click moves the Avg days box there.
+function AvgDaysStrip({ fits, current, onPick }: { fits: AvgDaysFit[]; current: number | null; onPick?: (days: number) => void }) {
+  const best = fits.reduce((a, b) => (b.r2 > a.r2 ? b : a));
+  return (
+    <div className="space-y-1 pt-1">
+      <p className="text-[11px] text-muted-foreground">
+        R² by Avg days on this window · best <strong className="text-foreground">{best.days}D</strong> ({(best.r2 * 100).toFixed(1)}%) · click to use
+      </p>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="R² by Avg days">
+        {fits.map((f) => {
+          const isBest = f.days === best.days;
+          const isCurrent = f.days === current;
+          return (
+            <button
+              key={f.days}
+              type="button"
+              aria-pressed={isCurrent}
+              onClick={() => onPick?.(f.days)}
+              title={`${f.days}-day average: R² ${(f.r2 * 100).toFixed(1)}%, r ${f.r >= 0 ? "+" : "−"}${Math.abs(f.r).toFixed(2)}, ${f.n} days`}
+              className={`rounded-md border px-2 py-0.5 font-mono text-[11px] tabular-nums ${
+                isCurrent ? "border-foreground bg-foreground text-background" : isBest ? "border-emerald-500 text-emerald-700 dark:text-emerald-400" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {f.days}D {(f.r2 * 100).toFixed(0)}%
+            </button>
+          );
+        })}
       </div>
     </div>
   );

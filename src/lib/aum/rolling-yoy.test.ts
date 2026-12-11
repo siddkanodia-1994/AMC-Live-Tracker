@@ -3,6 +3,7 @@ import {
   addDays,
   clampAvgDays,
   dailyCorrelation,
+  fitPeOnAumYoyByAvgDays,
   fitPeOnGrowth,
   growthOverPe,
   growthPePairs,
@@ -129,5 +130,20 @@ describe("fitPeOnGrowth", () => {
       { date: "2024-01-02", value: -5 },
     ];
     expect(growthPePairs(pe, () => 0.2)).toEqual([{ date: "2024-01-01", growth: 20, pe: 40 }]);
+  });
+});
+
+describe("fitPeOnAumYoyByAvgDays", () => {
+  it("fits at each Avg days value with enough history and skips the rest", () => {
+    // Two years of daily AUM growing 20%/yr with a wobble; PE tracks the wobble.
+    const aum = series("2023-01-01", 800, (i) => 100 * Math.pow(1.2, i / 365) * (1 + 0.05 * Math.sin(i / 40)));
+    const pe = series("2023-01-01", 800, (i) => 40 + 5 * Math.sin(i / 40));
+    const out = fitPeOnAumYoyByAvgDays(aum, pe, "2024-03-01", true, [10, 30, 500]);
+    expect(out.map((f) => f.days)).toEqual([10, 30]);
+    for (const f of out) {
+      expect(f.r2).toBeGreaterThan(0);
+      expect(f.r2).toBeLessThanOrEqual(1);
+      expect(f.n).toBeGreaterThan(100);
+    }
   });
 });

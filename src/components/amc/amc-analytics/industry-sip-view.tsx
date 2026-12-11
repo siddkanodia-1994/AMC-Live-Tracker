@@ -42,6 +42,7 @@ import {
   clampAvgDays,
   dailyCorrelation,
   DEFAULT_AVG_DAYS,
+  fitPeOnAumYoyByAvgDays,
   fitPeOnGrowth,
   growthPePairs,
   MAX_AVG_DAYS,
@@ -926,6 +927,14 @@ function TrendPanel({
   const gpeRows = useMemo(() => gpePairs?.map((p) => ({ date: p.date, value: p.growth / p.pe })) ?? null, [gpePairs]);
   // PE regressed on the same growth: PE = M × YoY% + C (2026-12-10, the user's ask).
   const gpeFit = useMemo(() => (gpePairs ? fitPeOnGrowth(gpePairs) : null), [gpePairs]);
+  // R² of the PE-on-AUM-YoY fit at each Avg days value, on this AMC and window
+  // (2026-12-11, the user's ask: which averaging fits best).
+  const avgDaysFits = useMemo(() => {
+    if (!aumOn || !gpeOn || !amc || !valuation) return null;
+    const aum = trimToLastContinuousRun(amc.entry.aumHistory).map((p) => ({ date: p.date, value: p.liveAumCr }));
+    const pe = peDailySeries(withLiveValuationPoint(valuation.points, amc.entry.stockPriceSeries.at(-1), amc.entry.stockPriceSeries), null);
+    return fitPeOnAumYoyByAvgDays(aum, pe, windowStart, aumLineView === "avg");
+  }, [aumOn, gpeOn, amc, valuation, windowStart, aumLineView]);
   const overlayKeys = COMPARE_KEYS;
   const stickyTop = useSiteHeaderHeight();
   const [pinned, setPinned] = usePinnedControls();
@@ -1250,6 +1259,9 @@ function TrendPanel({
           daily={gpeDaily}
           when={gpeDaily ? dayText : monthLabel}
           tick={gpeDaily ? dayLabel : monthShortLabel}
+          avgDaysFits={avgDaysFits}
+          avgDays={aumOn ? avgDays : null}
+          onPickAvgDays={(d) => setAvgText(String(d))}
           failed={Boolean(valuationError) && !valuation}
           loading={!valuation && !valuationError}
         />

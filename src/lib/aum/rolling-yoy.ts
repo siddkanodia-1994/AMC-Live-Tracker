@@ -196,3 +196,40 @@ export function fitPeOnGrowth(pairs: readonly GrowthPePair[]): GrowthPeFit | nul
     points: pairs.map((p) => ({ ...p, model: slope * p.growth + intercept })),
   };
 }
+
+/** The Avg days values the PE-on-AUM-YoY fit is tried at (2026-12-11, the user's ask). */
+export const AVG_DAYS_SWEEP = [5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 250] as const;
+
+export interface AvgDaysFit {
+  days: number;
+  r: number;
+  r2: number;
+  n: number;
+}
+
+/**
+ * The PE-on-AUM-YoY fit redone at each Avg days value, the way the Industry
+ * SIP tab builds it: AUM YoY on an N-session average from `windowStart`, PE
+ * (on the same N-session average when `averagePe`, as in the Avg view) from
+ * the same lookback, paired by date. Days with too few pairs are left out.
+ */
+export function fitPeOnAumYoyByAvgDays(
+  aum: readonly DatedValue[],
+  pe: readonly DatedValue[],
+  windowStart: string | null,
+  averagePe: boolean,
+  daysList: readonly number[] = AVG_DAYS_SWEEP
+): AvgDaysFit[] {
+  return daysList.flatMap((days) => {
+    const all = rollingYoy(aum, days);
+    const yoy = windowStart ? all.filter((r) => r.date >= windowStart) : all;
+    const from = yoy[0]?.date;
+    if (!from) return [];
+    const lookback = windowStart ? addDays(windowStart, -(2 * days + 10)) : null;
+    const peIn = lookback ? pe.filter((r) => r.date >= lookback) : pe;
+    const peRows = (averagePe ? rollingAverage(peIn, days) : peIn).filter((r) => r.date >= from);
+    const g = new Map(yoy.map((r) => [r.date, r.value]));
+    const fit = fitPeOnGrowth(growthPePairs(peRows, (d) => g.get(d)));
+    return fit ? [{ days, r: fit.r, r2: fit.r2, n: fit.n }] : [];
+  });
+}
