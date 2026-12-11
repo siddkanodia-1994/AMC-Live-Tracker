@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fytdReturn, indexLedgerPoints, istDateOf, latestWithChange, parseNiftyMacroHistory, parseNiftyMacroLive } from "./index-series";
+import { periodExits, indexLedgerPoints, istDateOf, latestWithChange, parseNiftyMacroHistory, parseNiftyMacroLive } from "./index-series";
 
 describe("parseNiftyMacroHistory", () => {
   it("keeps each index's closes from Apr 2022 on, sorted, and the last date", () => {
@@ -59,19 +59,18 @@ describe("indexLedgerPoints", () => {
   });
 });
 
-describe("fytdReturn", () => {
-  it("measures the latest level against the last close before 1 Apr", () => {
-    const r = fytdReturn([
-      { date: "2026-03-27", value: 20000 },
+describe("periodExits", () => {
+  it("keeps each period's last close", () => {
+    const ex = periodExits([
       { date: "2026-03-30", value: 20528 },
+      { date: "2026-03-27", value: 20000 },
       { date: "2026-04-01", value: 20700 },
       { date: "2026-12-11", value: 24112 },
     ]);
-    expect(r?.baseDate).toBe("2026-03-30");
-    expect(r?.change).toBeCloseTo(24112 / 20528 - 1);
-  });
-
-  it("is null without a close before the FY began", () => {
-    expect(fytdReturn([{ date: "2026-04-01", value: 1 }])).toBeNull();
+    expect(ex.get("fy|FY 2026")).toEqual({ value: 20528, date: "2026-03-30" });
+    expect(ex.get("q|Q4 FY 2026")?.value).toBe(20528);
+    expect(ex.get("fy|FY 2027")?.value).toBe(24112);
+    expect(ex.get("q|Q1 FY 2027")?.value).toBe(20700);
+    expect(ex.get("m|FY 2027 December")?.value).toBe(24112);
   });
 });

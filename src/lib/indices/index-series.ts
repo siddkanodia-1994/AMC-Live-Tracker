@@ -1,4 +1,4 @@
-import type { LedgerPoint } from "@/lib/aum/period-ledger";
+import { ledgerCalendarOf, type LedgerPoint } from "@/lib/aum/period-ledger";
 import { LEDGER_SPECIAL_SESSIONS } from "@/lib/aum/period-ledger-rows";
 import {
   INDEX_HISTORY_FROM,
@@ -90,23 +90,19 @@ export function latestWithChange(points: LedgerPoint[]): { date: string; value: 
 }
 
 /**
- * Financial-year-to-date return, point to point: the latest level against the
- * last close of the previous financial year (on or before 31 Mar). Null
- * without a close before the current FY began.
+ * Each FY / quarter / month's exit level: the close on its last observed day
+ * (for the current period, the latest level, live during market hours).
+ * Keyed "fy|FY 2027", "q|Q3 FY 2027", "m|FY 2027 December", the ledger's labels.
  */
-export function fytdReturn(points: LedgerPoint[]): { base: number; baseDate: string; value: number; date: string; change: number } | null {
-  const last = points.at(-1);
-  if (!last) return null;
-  const y = Number(last.date.slice(0, 4));
-  const m = Number(last.date.slice(5, 7));
-  const fyStart = `${m >= 4 ? y : y - 1}-04-01`;
-  let base: LedgerPoint | undefined;
-  for (let i = points.length - 1; i >= 0; i--) {
-    if (points[i].date < fyStart) {
-      base = points[i];
-      break;
-    }
+export function periodExits(points: LedgerPoint[]): Map<string, { value: number; date: string }> {
+  const out = new Map<string, { value: number; date: string }>();
+  const sorted = [...points].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  for (const p of sorted) {
+    if (!Number.isFinite(p.value)) continue;
+    const c = ledgerCalendarOf(p.date.slice(0, 10));
+    out.set(`fy|${c.fyLabel}`, { value: p.value, date: p.date });
+    out.set(`q|${c.qLabel}`, { value: p.value, date: p.date });
+    out.set(`m|${c.mLabel}`, { value: p.value, date: p.date });
   }
-  if (!base || !base.value) return null;
-  return { base: base.value, baseDate: base.date, value: last.value, date: last.date, change: last.value / base.value - 1 };
+  return out;
 }

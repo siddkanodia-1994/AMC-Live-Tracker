@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildPeriodLedger, formatLedgerPct, ledgerChange, LEDGER_WINDOWS, type LedgerPeriodKind, type LedgerWindow, type PeriodLedger } from "@/lib/aum/period-ledger";
 import { fyNumber, projectFyAverage } from "@/lib/aum/fy-projection";
-import { fytdReturn, indexLedgerPoints, latestWithChange } from "@/lib/indices/index-series";
+import { indexLedgerPoints, latestWithChange, periodExits } from "@/lib/indices/index-series";
 import { nextQuarterLabel, yearAgoQuarterLabel } from "@/components/amc/amc-analytics/aum-summary-ledger";
 import { SUMMARY_INDICES, type IndexHistoryPayload, type IndexLivePayload, type SummaryIndex, type SummaryIndexKey } from "@/lib/indices/summary-indices";
 
@@ -64,22 +64,32 @@ function IndexPeriodTable({
   selections,
   onSelect,
   projectNext,
-  fytd,
+  exits,
+  exitMode,
 }: {
   model: PeriodLedger;
-  fytd: ReturnType<typeof fytdReturn>;
+  exits: Map<string, { value: number; date: string }>;
+  exitMode: boolean;
   selections: Selections;
   onSelect: (kind: LedgerPeriodKind, row: number, label: string) => void;
   projectNext: boolean;
 }) {
   const lists: Record<LedgerPeriodKind, string[]> = { fy: model.fys, q: model.quarters, m: model.months };
   const val = "Avg close";
+  // FY / quarter / month value: the daily-average close, or with Exit on the
+  // close on the period's last day (today's level for the current period).
+  const periodVal = exitMode ? "Exit close" : val;
+  const per = (kind: LedgerPeriodKind, label: string | null | undefined): LedgerWindow => {
+    if (!exitMode) return model.period(kind, label);
+    const e = label ? exits.get(`${kind}|${label}`) : undefined;
+    return e ? { value: e.value, days: 1 } : { value: null, days: 0 };
+  };
 
   // Projection, as on AUM Summary: the exit level (today's live level, or the
   // last close) taken as the next quarter's average, and the current FY's
   // average with the exit level held for every trading day left to 31 Mar.
   const projLabel = nextQuarterLabel(model.quarters.at(-1));
-  const showProj = projectNext && projLabel != null;
+  const showProj = projectNext && !exitMode && projLabel != null;
   const exit = model.tail(1).value;
   const projValue = showProj ? exit : null;
   const curFyLabel = model.fys.at(-1) ?? null;
@@ -89,9 +99,9 @@ function IndexPeriodTable({
 
   const selRows = (kind: LedgerPeriodKind) => {
     const labels = selections[kind];
-    const w0 = model.period(kind, labels[0]);
+    const w0 = per(kind, labels[0]);
     const rows = labels.map((label, r) => {
-      const w = r === 0 ? w0 : model.period(kind, label);
+      const w = r === 0 ? w0 : per(kind, label);
       return (
         <tr key={`${kind}-${r}`} className={r === 0 ? "pl-cur" : undefined}>
           <td className="pl-c-sel">
@@ -174,7 +184,7 @@ function IndexPeriodTable({
         <col className="pl-col-chg2" />
       </colgroup>
       <tbody className="pl-sec">
-        <HeaderRow cells={[{ text: "Financial Year" }, { text: val }, { text: "YoY %" }, { text: "" }]} />
+        <HeaderRow cells={[{ text: "Financial Year" }, { text: periodVal }, { text: "YoY %" }, { text: "" }]} />
         {fyProj && curFy != null ? (
           <tr
             className="pl-cur pl-proj"
@@ -191,27 +201,12 @@ function IndexPeriodTable({
           </tr>
         ) : null}
         {selRows("fy")}
-        {fytd ? (
-          <tr
-            className="pl-fytd"
-            title={`Point to point: ${fmtLevel(fytd.base)} (close ${formatIsoDay(fytd.baseDate)}) to ${fmtLevel(fytd.value)} (${formatIsoDay(fytd.date)})`}
-          >
-            <td className="pl-muted">FYTD return (pt to pt)</td>
-            <td>
-              <span className="pl-num">{fmtLevel(fytd.value)}</span>
-            </td>
-            <td className="pl-c-chg">
-              <Badge change={fytd.change} />
-            </td>
-            <td className="pl-fytd-base">from {fmtLevel(fytd.base)}</td>
-          </tr>
-        ) : null}
       </tbody>
       <tbody className="pl-sec">
         <HeaderRow
           cells={[
             { text: "Quarter>>" },
-            { text: val },
+            { text: periodVal },
             { text: "QoQ %" },
             showProj ? { text: "vs Proj.", title: `${projLabel} projected (exit level) vs each quarter` } : { text: "" },
           ]}
@@ -229,7 +224,7 @@ function IndexPeriodTable({
         {selRows("q")}
       </tbody>
       <tbody className="pl-sec">
-        <HeaderRow cells={[{ text: "Month>>" }, { text: val }, { text: "MoM %" }, { text: "" }]} />
+        <HeaderRow cells={[{ text: "Month>>" }, { text: periodVal }, { text: "MoM %" }, { text: "" }]} />
         {selRows("m")}
         {plainRow("half", `Avg 6M (${LEDGER_WINDOWS.half} days)`, half, { muted: true, chg: ledgerChange(m0.value, half.value) })}
       </tbody>
@@ -273,7 +268,7 @@ interface IndexModel {
   index: SummaryIndex;
   model: PeriodLedger;
   latest: { date: string; value: number; change: number | null } | null;
-  fytd: ReturnType<typeof fytdReturn>;
+  exits: Map<string, { value: number; date: string }>;
   isLive: boolean;
 }
 
@@ -286,6 +281,7 @@ export function IndicesSection() {
   const [tab, setTab] = useState<string>(BROAD);
   const [selections, setSelections] = useState<Selections | null>(null);
   const [projectNext, setProjectNext] = useState(false);
+  const [exitMode, setExitMode] = useState(false);
 
   const models = useMemo(() => {
     if (!history) return null;
@@ -296,7 +292,7 @@ export function IndicesSection() {
         index,
         model: buildPeriodLedger(points),
         latest: latestWithChange(points),
-        fytd: fytdReturn(points),
+        exits: periodExits(points),
         isLive: liveDate !== null && Boolean(live?.marketOpen),
       });
     }
@@ -331,7 +327,7 @@ export function IndicesSection() {
   );
 
   const tablePanel = (m: IndexModel) =>
-    selections ? <IndexPeriodTable model={m.model} selections={selections} onSelect={onSelect} projectNext={projectNext} fytd={m.fytd} /> : null;
+    selections ? <IndexPeriodTable model={m.model} selections={selections} onSelect={onSelect} projectNext={projectNext} exits={m.exits} exitMode={exitMode} /> : null;
 
   return (
     <>
@@ -385,11 +381,17 @@ export function IndicesSection() {
 
             <section className="pl-panel" aria-label={tab === BROAD ? "Broad market indices" : shown[0]?.name}>
               <div className="pl-band">
-                {tab === BROAD ? "Broad market indices" : shown[0]?.name} <span className="pl-band-unit">index points · daily avg of closes</span>
+                {tab === BROAD ? "Broad market indices" : shown[0]?.name} <span className="pl-band-unit">{exitMode ? "index points · close on each period's last day" : "index points · daily avg of closes"}</span>
+                <label className="pl-band-toggle" title="Show each financial year, quarter and month at its exit level (the close on its last trading day; today's level for the current period) instead of its average">
+                  <input type="checkbox" checked={exitMode} onChange={(e) => setExitMode(e.target.checked)} />
+                  Exit
+                </label>
+                {exitMode ? null : (
                 <label className="pl-band-toggle pl-band-toggle--next" title="Add the next quarter, taking the exit level (today's live level, or the last close) as its average">
                   <input type="checkbox" checked={projectNext} onChange={(e) => setProjectNext(e.target.checked)} />
                   Project {nextQuarterLabel(anchor?.quarters.at(-1)) ?? "next quarter"}
                 </label>
+                )}
               </div>
               {tab === BROAD ? (
                 [0, 2].map((start) => (
@@ -410,9 +412,11 @@ export function IndicesSection() {
               Every figure is the average daily closing level over the window (sum of daily closes ÷ trading days)
               {lastDate ? `, data to ${lastDate}` : ""}. Closes come from the Nifty Macro dashboard&apos;s daily NSE history (from 1 Apr 2022);
               during market hours today&apos;s live level counts as the latest day until the day&apos;s close is stored. Muhurat before 2026 and DR
-              test sessions are left out, as in AUM Summary. FYTD return is point to point: the latest level against the last close
-              before 1 Apr.
-              {projectNext
+              test sessions are left out, as in AUM Summary.
+              {exitMode
+                ? " Exit is on: each financial year, quarter and month shows its close on its last trading day (today's level for the current period), and the % columns compare those closes; the week rows stay averages."
+                : ""}
+              {projectNext && !exitMode
                 ? " Projection: the exit level (today's live level, or the last close) is taken as the next quarter's average, and held for every trading day left in the financial year."
                 : ""}
             </p>
