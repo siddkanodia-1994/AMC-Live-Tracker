@@ -47,7 +47,11 @@ export interface NavPoint {
  * Flow convention: invested at day-end (doesn't earn that day's own return,
  * does earn every subsequent day's return in the segment).
  */
-export async function computeEtfHistoricalAumEstimatesForScheme(schemeId: number, navHistory: NavPoint[]): Promise<EtfHistoricalBackfillResult> {
+export async function computeEtfHistoricalAumEstimatesForScheme(
+  schemeId: number,
+  navHistory: NavPoint[],
+  options: { segmentsEndingOnOrAfter?: string } = {}
+): Promise<EtfHistoricalBackfillResult> {
   const warnings: string[] = [];
   const anchors = await db
     .select()
@@ -76,6 +80,9 @@ export async function computeEtfHistoricalAumEstimatesForScheme(schemeId: number
     const end = anchors[i + 1];
     const startDate = start.anchorDate;
     const endDate = end.anchorDate;
+    // A partial rebuild (runEtfAmfiExitAnchorLoad) only recomputes segments
+    // touching a changed anchor; earlier rows are left as they are.
+    if (options.segmentsEndingOnOrAfter && endDate < options.segmentsEndingOnOrAfter) continue;
     const startAum = Number(start.exitAumCr);
     const endAum = Number(end.exitAumCr);
 
