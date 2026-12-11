@@ -1,5 +1,5 @@
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/IndustryAumYoy.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 029e69e (components/sections/IndustryAumYoy.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
 // Industry AUM YoY growth (replica of the AMC tracker's per-AMC "Equity AUM · YoY growth" chart, on our daily
 // industry AUM): average daily AUM over the last N trading days vs the same N trading days a year earlier,
 // with Mean ±1 / ±2 SD bands of the days shown; the selected RTA's Ratio / PE / Growth ÷ PE underneath
@@ -29,6 +29,7 @@ import {
 } from "@/lib/rta/stats";
 import { BAND_COLORS } from "../charts";
 import { Info, RangeButtons } from "../ui";
+import PeYoyFit from "./PeYoyFit";
 
 const btnOn = "rounded-md bg-foreground px-2 py-1 text-xs text-background";
 const btnOff =
@@ -307,6 +308,7 @@ export default function IndustryAumYoy({
       },
       corr: { ratio: corrWith(ratio), pe: corrWith(pe) },
       start: rows[idx[0]]?.d,
+      peD,
       dataFrom: rows[0].d,
       yoyFrom: rows[first]?.d,
       last,
@@ -538,6 +540,42 @@ export default function IndustryAumYoy({
             )}
           </div>
 
+          {cmp.has("pe") && (
+            <div className="space-y-1 border-t pt-3">
+              <p className="text-sm font-medium" style={{ color: CMPS[1].c }}>
+                PE ratio · {rta}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                TTM PE · {avgTxt}{" "}· bands: Mean ±1 / ±2 SD of the days shown ·
+                vs AUM YoY{smooth ? ` (${n}D avg)` : ""}:{" "}
+                {corrTxt(calc.corr.pe)}
+              </p>
+              {bandLine(calc.series.pe, (v) => `${v.toFixed(1)}x`)}
+              <DayBand
+                data={calc.series.pe}
+                fmt={(v) => `${v.toFixed(1)}x`}
+                title={`PE ratio · ${rta}`}
+                color={CMPS[1].c}
+                height={260}
+              />
+            </div>
+          )}
+          {cmp.has("pe") && calc.start && (
+            <PeYoyFit
+              rows={ds.aum}
+              basis={basis}
+              basisLabel={`Industry ${bMeta.l.toLowerCase()} AUM`}
+              peD={calc.peD}
+              start={calc.start}
+              n={n}
+              smooth={smooth}
+              onPickN={(k) => {
+                setN(k);
+                setNTxt(String(k));
+              }}
+              rta={rta}
+            />
+          )}
           {cmp.has("ratio") && (
             <div className="space-y-1 border-t pt-3">
               <p className="text-sm font-medium" style={{ color: CMPS[0].c }}>
@@ -555,26 +593,6 @@ export default function IndustryAumYoy({
                 fmt={(v) => v.toExponential(2)}
                 title={`Ratio · ${rta}`}
                 color={CMPS[0].c}
-                height={260}
-              />
-            </div>
-          )}
-          {cmp.has("pe") && (
-            <div className="space-y-1 border-t pt-3">
-              <p className="text-sm font-medium" style={{ color: CMPS[1].c }}>
-                PE ratio · {rta}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                TTM PE · {avgTxt}{" "}· bands: Mean ±1 / ±2 SD of the days shown ·
-                vs AUM YoY{smooth ? ` (${n}D avg)` : ""}:{" "}
-                {corrTxt(calc.corr.pe)}
-              </p>
-              {bandLine(calc.series.pe, (v) => `${v.toFixed(1)}x`)}
-              <DayBand
-                data={calc.series.pe}
-                fmt={(v) => `${v.toFixed(1)}x`}
-                title={`PE ratio · ${rta}`}
-                color={CMPS[1].c}
                 height={260}
               />
             </div>

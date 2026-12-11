@@ -1,5 +1,6 @@
+/* eslint-disable react-hooks/immutability -- port: verbatim from rta-live-aum-tracker (no lint config there; this rule postdates it). The flagged memoised fit cache is filled lazily inside its useMemo closure; left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/IndustrySip.tsx). Changes, all "port:": imports point at src/lib/rta; a recharts 3.9 type note; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 029e69e (components/sections/IndustrySip.tsx). Changes, all "port:": imports point at src/lib/rta; a recharts 3.9 type note; JSX leading spaces as {" "}.
 // Industry SIP (replica of the AMC tracker's Industry SIP section): AMFI monthly SIP contributions,
 // equity net flows and bulk flows, YoY with Mean ±1 / ±2 SD bands, the selected RTA's Ratio / PE /
 // Growth ÷ PE stacked underneath (Corr / R² vs the flow YoY, with a lead / lag), and a FY / quarter / month ledger.
@@ -11,6 +12,7 @@ import { inr, mean, movingAvg, pct, rangeStart, signed, type Range } from "@/lib
 import { BAND_COLORS } from "../charts";
 import { Band, Chg, Info, RangeButtons } from "../ui";
 import IndustryAumYoy from "./IndustryAumYoy";
+import { FitView, type FitPt } from "./PeYoyFit";
 
 const btnOn = "rounded-md bg-foreground px-2 py-1 text-xs text-background";
 const btnOff = "rounded-md border px-2 py-1 text-xs text-muted-foreground hover:text-foreground";
@@ -147,6 +149,29 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
       start: pts[idx[0]]?.m,
     };
   }, [pts, chart, n, range, from, lag, view, rtaMonths]);
+
+  // PE vs the flow YoY fit (as the Industry AUM YoY chart's), on month averages: points per Avg months
+  const fitPts = useMemo(() => {
+    const cache = new Map<number, FitPt[]>();
+    return (k: number): FitPt[] => {
+      if (cache.has(k)) return cache.get(k)!;
+      const vals = pts.map((p) => p[chart]);
+      const yoy = yoySeries(vals, k);
+      const lastM = pts.length ? pts[pts.length - 1].m : "";
+      const start = from ?? rangeStart(lastM, range) ?? "";
+      const out: FitPt[] = [];
+      pts.forEach((p, i) => {
+        if (p.m < start || i - lag < 0 || i - lag >= pts.length) return;
+        const g = yoy[i - lag];
+        const ks = pts.slice(Math.max(0, i - k + 1), i + 1).map((q) => mk(q.m));
+        const v = ks.map((x) => rtaMonths.pe.get(x));
+        if (g == null || ks.length !== k || v.some((x) => x == null)) return;
+        out.push({ d: p.m, x: g * 100, y: mean(v as number[]) });
+      });
+      cache.set(k, out);
+      return out;
+    };
+  }, [pts, chart, range, from, lag, rtaMonths]);
 
   if (!pts.length || !calc) {
     return <p className="aa-note">Industry monthly flows aren&apos;t loaded yet. They are read from the AMC tracker once a day by the EOD job (Admin → AMC pull runs it now).</p>;
@@ -310,6 +335,32 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
             <MonthBand data={calc.main} fmt={fmtMain} name={view === "abs" ? meta.unit : `${meta.unit} YoY`} />
           </div>
 
+          {cmp.has("pe") && (
+            <div className="space-y-1 border-t pt-3">
+              <p className="text-sm font-medium">PE ratio · {rta}</p>
+              <p className="text-xs text-muted-foreground">TTM PE · month averages{n > 1 ? ` over ${n} months` : ""} · bands: Mean ±1 / ±2 SD of the months shown</p>
+              <p className="font-mono text-xs text-muted-foreground">vs {meta.unit} YoY: {corrTxt(calc.corr.pe)}</p>
+              <MonthBand data={calc.series.pe} fmt={(v) => `${v.toFixed(0)}x`} name="TTM PE" />
+            </div>
+          )}
+          {cmp.has("pe") && (
+            <FitView
+              pts={fitPts(n)}
+              scan={[1, 2, 3, 4, 6, 9, 12].map((k) => {
+                const q = fitPts(k);
+                return { k, label: `${k}M`, r2: q.length >= 6 ? pairCorr(q.map((p) => [p.x, p.y]))?.r2 ?? null : null };
+              })}
+              n={n}
+              onPickN={(k) => setAvgN((a) => ({ ...a, [chart]: k }))}
+              xLabel={`${meta.unit} YoY`}
+              unit="months"
+              scanLabel="Avg months"
+              peLbl={n > 1 ? `${n}-month avg PE` : "monthly avg PE"}
+              basisNote={`${n > 1 ? `${n}-month avg` : "monthly"} flows and PE month averages${lag ? ` · ${lagTxt}` : ""}`}
+              rta={rta}
+              minN={6}
+            />
+          )}
           {cmp.has("ratio") && (
             <div className="space-y-1 border-t pt-3">
               <p className="text-sm font-medium">Ratio · {rta}</p>
@@ -318,14 +369,6 @@ export default function IndustrySip({ flows, ds, all, ma, aumOnly, basisUnit }: 
               </p>
               <p className="font-mono text-xs text-muted-foreground">vs {meta.unit} YoY: {corrTxt(calc.corr.ratio)}</p>
               <MonthBand data={calc.series.ratio} fmt={(v) => v.toExponential(2)} name="Ratio" />
-            </div>
-          )}
-          {cmp.has("pe") && (
-            <div className="space-y-1 border-t pt-3">
-              <p className="text-sm font-medium">PE ratio · {rta}</p>
-              <p className="text-xs text-muted-foreground">TTM PE · month averages{n > 1 ? ` over ${n} months` : ""} · bands: Mean ±1 / ±2 SD of the months shown</p>
-              <p className="font-mono text-xs text-muted-foreground">vs {meta.unit} YoY: {corrTxt(calc.corr.pe)}</p>
-              <MonthBand data={calc.series.pe} fmt={(v) => `${v.toFixed(0)}x`} name="TTM PE" />
             </div>
           )}
           {cmp.has("gpe") && (
