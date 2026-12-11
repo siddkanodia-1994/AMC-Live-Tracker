@@ -856,14 +856,12 @@ function TrendPanel({
   const aumFirstPossible = aumYoyAll?.[0]?.date ?? null;
   // For an AMC whose PE starts after the window (a recent listing), the AUM
   // charts start on the PE line's first date instead (2026-12-11, the user's
-  // ask): its listing day, or N sessions later when the PE is on the N-day
-  // average, so growth and PE begin together.
+  // ask): its first PE date, i.e. the listing day (the user's pick over the
+  // averaged PE line's first date, which comes N sessions later).
   const peStart = useMemo(() => {
     if (!aumOn || !valuation) return null;
-    const pe = valuation.points.filter((p) => p.pe !== null && Number.isFinite(p.pe));
-    if (pe.length === 0) return null;
-    return pe[Math.min(aumLineView === "avg" ? avgDays - 1 : 0, pe.length - 1)].date;
-  }, [aumOn, valuation, aumLineView, avgDays]);
+    return valuation.points.find((p) => p.pe !== null && Number.isFinite(p.pe))?.date ?? null;
+  }, [aumOn, valuation]);
   const aumStart = windowStart && peStart ? (peStart > windowStart ? peStart : windowStart) : (windowStart ?? peStart);
   const aumYoy = useMemo(
     () => (aumYoyAll && aumStart ? aumYoyAll.filter((r) => r.date >= aumStart) : aumYoyAll),
