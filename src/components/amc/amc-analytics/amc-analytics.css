@@ -153,6 +153,9 @@
    Each index's name sits in a larger red bar, and a black rule with extra
    space splits the top pair from the bottom one, so each table's start is clear. */
 .aa .pl-row--index-pair + .pl-row--index-pair { margin-top: 34px; padding-top: 22px; border-top: 2px solid var(--pl-color-ink); }
+/* Indices: the FYTD (point-to-point) return row under the FY averages. */
+.aa .pl-fytd td { border-top: 1px dashed var(--pl-ledger-grid); }
+.aa .pl-fytd .pl-fytd-base { font-size: 11px; color: var(--pl-color-text-muted); white-space: nowrap; }
 .aa .pl-row--index-pair .pl-pair-cap { background: var(--pl-color-primary); font-size: 14px; padding: 9px 12px; letter-spacing: 0.1em; }
 .aa .pl-pair-cap {
   background: var(--pl-ledger-head);

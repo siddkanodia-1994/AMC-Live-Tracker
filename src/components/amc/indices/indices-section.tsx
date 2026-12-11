@@ -5,7 +5,7 @@ import useSWR from "swr";
 import { Skeleton } from "@/components/ui/skeleton";
 import { buildPeriodLedger, formatLedgerPct, ledgerChange, LEDGER_WINDOWS, type LedgerPeriodKind, type LedgerWindow, type PeriodLedger } from "@/lib/aum/period-ledger";
 import { fyNumber, projectFyAverage } from "@/lib/aum/fy-projection";
-import { indexLedgerPoints, latestWithChange } from "@/lib/indices/index-series";
+import { fytdReturn, indexLedgerPoints, latestWithChange } from "@/lib/indices/index-series";
 import { nextQuarterLabel, yearAgoQuarterLabel } from "@/components/amc/amc-analytics/aum-summary-ledger";
 import { SUMMARY_INDICES, type IndexHistoryPayload, type IndexLivePayload, type SummaryIndex, type SummaryIndexKey } from "@/lib/indices/summary-indices";
 
@@ -64,8 +64,10 @@ function IndexPeriodTable({
   selections,
   onSelect,
   projectNext,
+  fytd,
 }: {
   model: PeriodLedger;
+  fytd: ReturnType<typeof fytdReturn>;
   selections: Selections;
   onSelect: (kind: LedgerPeriodKind, row: number, label: string) => void;
   projectNext: boolean;
@@ -189,6 +191,21 @@ function IndexPeriodTable({
           </tr>
         ) : null}
         {selRows("fy")}
+        {fytd ? (
+          <tr
+            className="pl-fytd"
+            title={`Point to point: ${fmtLevel(fytd.base)} (close ${formatIsoDay(fytd.baseDate)}) to ${fmtLevel(fytd.value)} (${formatIsoDay(fytd.date)})`}
+          >
+            <td className="pl-muted">FYTD return (pt to pt)</td>
+            <td>
+              <span className="pl-num">{fmtLevel(fytd.value)}</span>
+            </td>
+            <td className="pl-c-chg">
+              <Badge change={fytd.change} />
+            </td>
+            <td className="pl-fytd-base">from {fmtLevel(fytd.base)}</td>
+          </tr>
+        ) : null}
       </tbody>
       <tbody className="pl-sec">
         <HeaderRow
@@ -256,6 +273,7 @@ interface IndexModel {
   index: SummaryIndex;
   model: PeriodLedger;
   latest: { date: string; value: number; change: number | null } | null;
+  fytd: ReturnType<typeof fytdReturn>;
   isLive: boolean;
 }
 
@@ -278,6 +296,7 @@ export function IndicesSection() {
         index,
         model: buildPeriodLedger(points),
         latest: latestWithChange(points),
+        fytd: fytdReturn(points),
         isLive: liveDate !== null && Boolean(live?.marketOpen),
       });
     }
@@ -312,7 +331,7 @@ export function IndicesSection() {
   );
 
   const tablePanel = (m: IndexModel) =>
-    selections ? <IndexPeriodTable model={m.model} selections={selections} onSelect={onSelect} projectNext={projectNext} /> : null;
+    selections ? <IndexPeriodTable model={m.model} selections={selections} onSelect={onSelect} projectNext={projectNext} fytd={m.fytd} /> : null;
 
   return (
     <>
@@ -391,7 +410,8 @@ export function IndicesSection() {
               Every figure is the average daily closing level over the window (sum of daily closes ÷ trading days)
               {lastDate ? `, data to ${lastDate}` : ""}. Closes come from the Nifty Macro dashboard&apos;s daily NSE history (from 1 Apr 2022);
               during market hours today&apos;s live level counts as the latest day until the day&apos;s close is stored. Muhurat before 2026 and DR
-              test sessions are left out, as in AUM Summary.
+              test sessions are left out, as in AUM Summary. FYTD return is point to point: the latest level against the last close
+              before 1 Apr.
               {projectNext
                 ? " Projection: the exit level (today's live level, or the last close) is taken as the next quarter's average, and held for every trading day left in the financial year."
                 : ""}
