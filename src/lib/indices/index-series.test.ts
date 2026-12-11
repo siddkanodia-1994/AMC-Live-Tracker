@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { indexLedgerPoints, istDateOf, latestWithChange, parseNiftyMacroHistory, parseNiftyMacroLive } from "./index-series";
+import { fytdReturn, indexLedgerPoints, istDateOf, latestWithChange, parseNiftyMacroHistory, parseNiftyMacroLive } from "./index-series";
 
 describe("parseNiftyMacroHistory", () => {
   it("keeps each index's closes from Apr 2022 on, sorted, and the last date", () => {
@@ -56,5 +56,22 @@ describe("indexLedgerPoints", () => {
 
   it("uses the IST day of the live time", () => {
     expect(istDateOf("2026-12-10T19:00:00Z")).toBe("2026-12-11");
+  });
+});
+
+describe("fytdReturn", () => {
+  it("measures the latest level against the last close before 1 Apr", () => {
+    const r = fytdReturn([
+      { date: "2026-03-27", value: 20000 },
+      { date: "2026-03-30", value: 20528 },
+      { date: "2026-04-01", value: 20700 },
+      { date: "2026-12-11", value: 24112 },
+    ]);
+    expect(r?.baseDate).toBe("2026-03-30");
+    expect(r?.change).toBeCloseTo(24112 / 20528 - 1);
+  });
+
+  it("is null without a close before the FY began", () => {
+    expect(fytdReturn([{ date: "2026-04-01", value: 1 }])).toBeNull();
   });
 });

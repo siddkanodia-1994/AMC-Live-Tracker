@@ -88,3 +88,25 @@ export function latestWithChange(points: LedgerPoint[]): { date: string; value: 
   const prev = points.at(-2);
   return { date: last.date, value: last.value, change: prev && prev.value ? last.value / prev.value - 1 : null };
 }
+
+/**
+ * Financial-year-to-date return, point to point: the latest level against the
+ * last close of the previous financial year (on or before 31 Mar). Null
+ * without a close before the current FY began.
+ */
+export function fytdReturn(points: LedgerPoint[]): { base: number; baseDate: string; value: number; date: string; change: number } | null {
+  const last = points.at(-1);
+  if (!last) return null;
+  const y = Number(last.date.slice(0, 4));
+  const m = Number(last.date.slice(5, 7));
+  const fyStart = `${m >= 4 ? y : y - 1}-04-01`;
+  let base: LedgerPoint | undefined;
+  for (let i = points.length - 1; i >= 0; i--) {
+    if (points[i].date < fyStart) {
+      base = points[i];
+      break;
+    }
+  }
+  if (!base || !base.value) return null;
+  return { base: base.value, baseDate: base.date, value: last.value, date: last.date, change: last.value / base.value - 1 };
+}
