@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 9361553 (components/RtaAnalytics.tsx). Changes, all marked
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 029e69e (components/RtaAnalytics.tsx). Changes, all marked
 // "port:": imports point at src/lib/rta; Saves post to /api/rta/*; the shell takes AMC Analytics' group
 // row (AUM | SCORE | RTA), font variables and a reload callback (in place of router.refresh()). In every
 // ported .tsx, a JSX text line's leading space after an element is written {" "} (Next 16 drops it otherwise).
