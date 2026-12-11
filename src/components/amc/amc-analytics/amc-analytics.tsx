@@ -58,6 +58,8 @@ const ScorePage = dynamic(() => import("@/components/amc/score/score-section").t
 const ScoreStrip = dynamic(() => import("@/components/amc/score/score-section").then((m) => m.ScoreStrip));
 // RTA (the RTA Live AUM Tracker) loads only when opened: no RTA code, styles or /api/rta reads before.
 const RtaSection = dynamic(() => import("@/components/amc/rta/rta-section").then((m) => m.RtaSection));
+// INDICES (Index Summary) loads only when opened: no /api/indices reads before.
+const IndicesSection = dynamic(() => import("@/components/amc/indices/indices-section").then((m) => m.IndicesSection));
 
 async function fetchJson<T>(url: string): Promise<T> {
   const res = await fetch(url);
@@ -139,12 +141,15 @@ const SECTIONS: { key: AmcAnalyticsSection; label: string; icon: ReactNode }[] =
   },
 ];
 
-// AMC | SCORE | RTA: the sidebar's groups, side by side like the exchanges
+// AMC | SCORE | RTA | INDICES: the sidebar's groups, side by side like the exchanges
 // dashboard's EXCHANGES | BROKERS | MTF. SCORE is AMC Score (tusk-amc-dashboard)
 // brought in whole; RTA is the RTA Live AUM Tracker, brought in whole too.
-type AnalyticsGroup = "amc" | "score" | "rta";
-// ?rta opens the RTA group (Back/Forward follow it), as ?score= does for SCORE.
+// INDICES is the Index Summary page (2026-12-11): AUM Summary's format with
+// NSE index closes in place of AUM.
+type AnalyticsGroup = "amc" | "score" | "rta" | "indices";
+// ?rta opens the RTA group (Back/Forward follow it), as ?score= does for SCORE; ?indices opens INDICES.
 const RTA_PARAM = "rta";
+const INDICES_PARAM = "indices";
 
 // PEG Ratio's CMP keys (old site) -> this app's listed-AMC slugs, so its
 // auto-fill uses our DHAN prices instead of Yahoo. The same four the old site
@@ -270,8 +275,10 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   useEffect(() => {
     const sync = () => {
       const path = scorePathFromUrl();
-      const rta = new URLSearchParams(window.location.search).has(RTA_PARAM);
-      setGroup(path ? "score" : rta ? "rta" : "amc");
+      const params = new URLSearchParams(window.location.search);
+      const rta = params.has(RTA_PARAM);
+      const indices = params.has(INDICES_PARAM);
+      setGroup(path ? "score" : rta ? "rta" : indices ? "indices" : "amc");
       if (path) setScorePath(path);
     };
     // The address bar is only readable after mount.
@@ -286,11 +293,16 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
   };
   const goAmc = () => {
     setGroup("amc");
-    if (scorePathFromUrl() !== null || new URLSearchParams(window.location.search).has(RTA_PARAM)) window.history.pushState(null, "", window.location.pathname);
+    const params = new URLSearchParams(window.location.search);
+    if (scorePathFromUrl() !== null || params.has(RTA_PARAM) || params.has(INDICES_PARAM)) window.history.pushState(null, "", window.location.pathname);
   };
   const goRta = () => {
     setGroup("rta");
     if (!new URLSearchParams(window.location.search).has(RTA_PARAM)) window.history.pushState(null, "", `${window.location.pathname}?${RTA_PARAM}`);
+  };
+  const goIndices = () => {
+    setGroup("indices");
+    if (!new URLSearchParams(window.location.search).has(INDICES_PARAM)) window.history.pushState(null, "", `${window.location.pathname}?${INDICES_PARAM}`);
   };
   const scoreRoute = parseScorePath(scorePath);
 
@@ -399,6 +411,9 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
       <button type="button" className="aa-group" aria-pressed={group === "rta"} onClick={goRta} title="RTA">
         RTA
       </button>
+      <button type="button" className="aa-group" aria-pressed={group === "indices"} onClick={goIndices} title="Indices">
+        INDICES
+      </button>
     </div>
   );
 
@@ -414,7 +429,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
           </span>
           <div className="aa-brand-text">
             <span className="aa-brand-title">AMC ANALYTICS</span>
-            <span className="aa-brand-sub">{group === "score" ? "AMC SCORE · BENCHMARKING" : "EQUITY AUM INTELLIGENCE"}</span>
+            <span className="aa-brand-sub">{group === "score" ? "AMC SCORE · BENCHMARKING" : group === "indices" ? "NSE INDEX LEVELS" : "EQUITY AUM INTELLIGENCE"}</span>
           </div>
           <button
             type="button"
@@ -450,6 +465,17 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
             ))}
           </ul>
         </nav>
+        ) : group === "indices" ? (
+          <nav aria-label="Indices sections">
+            <ul className="aa-nav">
+              <li>
+                <button type="button" className="aa-nav-btn" aria-current="page" title={navCollapsed ? "Index Summary" : undefined}>
+                  {SECTIONS[0].icon}
+                  <span className="aa-nav-label">Index Summary</span>
+                </button>
+              </li>
+            </ul>
+          </nav>
         ) : (
           <nav aria-label="AMC Score pages">
             <ul className="aa-nav">
@@ -480,7 +506,8 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
       </aside>
 
       <div className="aa-main">
-        <div className="aa-strip">
+        {group === "indices" && <IndicesSection />}
+        <div className="aa-strip" style={group === "indices" ? { display: "none" } : undefined}>
           {group === "score" ? (
             <ScoreStrip />
           ) : isIndustry ? (
@@ -544,7 +571,7 @@ export function AmcAnalytics({ liveAum }: { liveAum?: LiveAumSnapshot }) {
         )}
         {/* Hidden, not unmounted, while SCORE is open: the AMC sections keep
             whatever was typed or toggled in them. */}
-        <div hidden={group === "score"}>
+        <div hidden={group === "score" || group === "indices"}>
         <h2 className="aa-title">{active.label}</h2>
         <PrivateEditsBar />
         <div className="aa-body">

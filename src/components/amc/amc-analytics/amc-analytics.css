@@ -149,6 +149,11 @@
 .aa .pl-row--pair { gap: 16px; }
 .aa .pl-row--pair > .pl-pair-col { flex: 0 0 calc(34% + 40px); min-width: 330px; }
 .aa .pl-pair-col > .pl-period { width: 100%; flex: none; border-right: 0; }
+/* Indices → Broad Market: two pairs of index tables, one under the other.
+   Each index's name sits in a larger red bar, and a black rule with extra
+   space splits the top pair from the bottom one, so each table's start is clear. */
+.aa .pl-row--index-pair + .pl-row--index-pair { margin-top: 34px; padding-top: 22px; border-top: 2px solid var(--pl-color-ink); }
+.aa .pl-row--index-pair .pl-pair-cap { background: var(--pl-color-primary); font-size: 14px; padding: 9px 12px; letter-spacing: 0.1em; }
 .aa .pl-pair-cap {
   background: var(--pl-ledger-head);
   color: var(--pl-on-dark);
