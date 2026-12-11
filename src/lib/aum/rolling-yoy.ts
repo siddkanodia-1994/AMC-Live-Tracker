@@ -212,7 +212,7 @@ export interface AvgDaysFit {
  * SIP tab builds it: AUM YoY on an N-session average from `windowStart`, PE
  * (on the same N-session average when `averagePe`, as in the Avg view) from
  * the same lookback, paired by date. An Avg days value with fewer than
- * MIN_CORRELATION_DAYS pairs (a recent listing at a long average) is left out.
+ * MIN_GROWTH_PE_FIT pairs is left out (the user kept the 6-point minimum).
  */
 export function fitPeOnAumYoyByAvgDays(
   aum: readonly DatedValue[],
@@ -230,7 +230,7 @@ export function fitPeOnAumYoyByAvgDays(
     const peIn = lookback ? pe.filter((r) => r.date >= lookback) : pe;
     const peRows = (averagePe ? rollingAverage(peIn, days) : peIn).filter((r) => r.date >= from);
     const g = new Map(yoy.map((r) => [r.date, r.value]));
-    const fit = fitPeOnGrowth(growthPePairs(peRows, (d) => g.get(d)), MIN_CORRELATION_DAYS);
+    const fit = fitPeOnGrowth(growthPePairs(peRows, (d) => g.get(d)));
     return fit ? [{ days, r: fit.r, r2: fit.r2, n: fit.n }] : [];
   });
 }

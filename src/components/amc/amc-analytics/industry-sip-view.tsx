@@ -935,11 +935,7 @@ function TrendPanel({
   }, [gpeOn, lines, aumOn, aumYoy, plotted, lineView, runningMonth, months, avgMonths]);
   const gpeRows = useMemo(() => gpePairs?.map((p) => ({ date: p.date, value: p.growth / p.pe })) ?? null, [gpePairs]);
   // PE regressed on the same growth: PE = M × YoY% + C (2026-12-10, the user's ask).
-  // At least 60 paired days (daily) or 6 months, as the other correlations here ask.
-  const gpeFit = useMemo(
-    () => (gpePairs ? fitPeOnGrowth(gpePairs, gpeDaily ? MIN_CORRELATION_DAYS : MIN_CORRELATION_MONTHS) : null),
-    [gpePairs, gpeDaily]
-  );
+  const gpeFit = useMemo(() => (gpePairs ? fitPeOnGrowth(gpePairs) : null), [gpePairs]);
   // R² of the PE-on-AUM-YoY fit at each Avg days value, on this AMC and window
   // (2026-12-11, the user's ask: which averaging fits best).
   const avgDaysFits = useMemo(() => {
