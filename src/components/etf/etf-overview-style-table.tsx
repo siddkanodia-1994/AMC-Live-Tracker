@@ -28,30 +28,50 @@ interface SchemeRow {
 
 interface RowData {
   amc: string;
-  g1: number | null;
-  g2: number | null;
-  gPrice: number | null;
-  gTotal: number | null;
-  s1: number | null;
-  s2: number | null;
-  sPrice: number | null;
-  sTotal: number | null;
+  // Total (Gold + Silver)
   t1: number | null;
   t2: number | null;
-  tPrice: number | null;
   tTotal: number | null;
+  tShare: number | null; // share of all Gold+Silver ETF AUM in window 2
+  tFlow: number | null; // net flow, end of window 1 -> end of window 2
+  tFlowShare: number | null; // share of the industry's total net flow
+  // Gold ETF
+  gPrice: number | null;
+  g1: number | null;
+  g2: number | null;
+  gTotal: number | null;
+  gFlow: number | null;
+  // Silver ETF
+  sPrice: number | null;
+  s1: number | null;
+  s2: number | null;
+  sTotal: number | null;
+  sFlow: number | null;
 }
 
 type SortKey = keyof Omit<RowData, "amc"> | "amc";
 
-const COLUMN_LABELS: Record<Exclude<SortKey, "amc" | "g1" | "g2" | "s1" | "s2" | "t1" | "t2">, string> = {
-  gPrice: "Exit Price QoQ",
-  gTotal: "Total QoQ",
-  sPrice: "Exit Price QoQ",
-  sTotal: "Total QoQ",
-  tPrice: "Price QoQ",
-  tTotal: "Total QoQ",
-};
+/**
+ * Net flow of one scheme between the two windows: exit AUM at the end of
+ * window 2 minus window 1's exit AUM grown by the scheme's own price return
+ * over the same span. Always exit-to-exit (real money in/out over the
+ * period), whichever AUM basis the table is showing. A scheme with no
+ * window-1 figure launched in between, so its whole exit AUM is inflow.
+ */
+function schemeNetFlow(r: EtfWindowComparisonRow | null): number | null {
+  if (!r) return null;
+  const e1 = r.window1.exitAumCr;
+  const e2 = r.window2.exitAumCr;
+  if (e2 == null) return null;
+  if (e1 == null) return e2;
+  if (r.priceOnlyPct == null) return null;
+  return e2 - e1 * (1 + r.priceOnlyPct);
+}
+
+function sumOrNull(...vals: (number | null)[]): number | null {
+  const v = vals.filter((x): x is number => x != null);
+  return v.length ? v.reduce((a, b) => a + b, 0) : null;
+}
 
 function AumCell({ value, className = "" }: { value: number | null | undefined; className?: string }) {
   return <TableCell className={`text-right tabular-nums ${className}`}>{value != null ? formatCr(value) : "—"}</TableCell>;
@@ -68,8 +88,24 @@ function PctCell({ value, className = "" }: { value: number | null | undefined; 
   );
 }
 
-function GroupHeadingCell({ label, colorClass }: { label: string; colorClass: string }) {
-  return <TableHead colSpan={4} className={`text-center text-xs font-bold tracking-wide uppercase ${colorClass}`}>{label}</TableHead>;
+function GroupHeadingCell({ label, colorClass, span, className = "" }: { label: string; colorClass: string; span: number; className?: string }) {
+  return <TableHead colSpan={span} className={`text-center text-xs font-bold tracking-wide uppercase ${colorClass} ${className}`}>{label}</TableHead>;
+}
+
+function FlowCell({ value, className = "" }: { value: number | null | undefined; className?: string }) {
+  if (value == null) return <TableCell className={`text-right tabular-nums ${className}`}>—</TableCell>;
+  return (
+    <TableCell className={`text-right tabular-nums ${className}`}>
+      <span className={value >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
+        {value < 0 ? "-" : ""}
+        {formatCr(Math.abs(value))}
+      </span>
+    </TableCell>
+  );
+}
+
+function SharePctCell({ value, className = "" }: { value: number | null | undefined; className?: string }) {
+  return <TableCell className={`text-right tabular-nums ${className}`}>{value != null && Number.isFinite(value) ? formatPct(value) : "—"}</TableCell>;
 }
 
 function dashCell(className = "") {
@@ -173,7 +209,7 @@ export function EtfOverviewStyleTable() {
       else entry.silver = merged;
       byAmc.set(meta.amc, entry);
     }
-    return Array.from(byAmc.values()).map((r) => {
+    const base = Array.from(byAmc.values()).map((r) => {
       const g = r.gold;
       const s = r.silver;
       const g1 = g ? (showExit ? g.window1.exitAumCr : g.window1.avgAumCr) : null;
@@ -182,15 +218,25 @@ export function EtfOverviewStyleTable() {
       const s2 = s ? (showExit ? s.window2.exitAumCr : s.window2.avgAumCr) : null;
       const gTotal = g1 != null && g2 != null && g1 !== 0 ? (g2 - g1) / g1 : null;
       const sTotal = s1 != null && s2 != null && s1 !== 0 ? (s2 - s1) / s1 : null;
-      const gPrice = g?.priceOnlyPct ?? null;
-      const sPrice = s?.priceOnlyPct ?? null;
-      const t1 = g1 != null || s1 != null ? (g1 ?? 0) + (s1 ?? 0) : null;
-      const t2 = g2 != null || s2 != null ? (g2 ?? 0) + (s2 ?? 0) : null;
+      // Price return on the same basis as the AUM shown: exit NAV vs exit
+      // NAV, or average NAV over window 2 vs average NAV over window 1.
+      const gPrice = g ? ((showExit ? g.priceOnlyPct : g.avgPriceOnlyPct) ?? null) : null;
+      const sPrice = s ? ((showExit ? s.priceOnlyPct : s.avgPriceOnlyPct) ?? null) : null;
+      const gFlow = schemeNetFlow(g);
+      const sFlow = schemeNetFlow(s);
+      const t1 = sumOrNull(g1, s1);
+      const t2 = sumOrNull(g2, s2);
       const tTotal = t1 != null && t1 !== 0 && t2 != null ? (t2 - t1) / t1 : null;
-      const priceWeightSum = (gPrice != null && g1 ? g1 : 0) + (sPrice != null && s1 ? s1 : 0);
-      const tPrice = priceWeightSum > 0 ? ((gPrice != null && g1 ? g1 * gPrice : 0) + (sPrice != null && s1 ? s1 * sPrice : 0)) / priceWeightSum : null;
-      return { amc: r.amc, g1, g2, gPrice, gTotal, s1, s2, sPrice, sTotal, t1, t2, tPrice, tTotal };
+      const row: RowData = { amc: r.amc, t1, t2, tTotal, tShare: null, tFlow: sumOrNull(gFlow, sFlow), tFlowShare: null, gPrice, g1, g2, gTotal, gFlow, sPrice, s1, s2, sTotal, sFlow };
+      return row;
     });
+    const aumTotal = sumOrNull(...base.map((r) => r.t2));
+    const flowTotal = sumOrNull(...base.map((r) => r.tFlow));
+    for (const r of base) {
+      r.tShare = r.t2 != null && aumTotal ? r.t2 / aumTotal : null;
+      r.tFlowShare = r.tFlow != null && flowTotal ? r.tFlow / flowTotal : null;
+    }
+    return base;
   }, [comparisonData, schemeById, showExit]);
 
   const sorted = useMemo(() => {
@@ -233,7 +279,14 @@ export function EtfOverviewStyleTable() {
   const ttTotal = tt1 != null && tt1 !== 0 && tt2 != null ? (tt2 - tt1) / tt1 : null;
   const tgPrice = weightedAvg(rows.map((r) => [r.g1, r.gPrice]));
   const tsPrice = weightedAvg(rows.map((r) => [r.s1, r.sPrice]));
-  const ttPrice = weightedAvg(rows.map((r) => [r.t1, r.tPrice]));
+  const tgFlow = sum(rows.map((r) => r.gFlow));
+  const tsFlow = sum(rows.map((r) => r.sFlow));
+  const ttFlow = sum(rows.map((r) => r.tFlow));
+  const w1Label = quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1";
+  const w2Label = quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2";
+  const priceLabel = showExit ? "Exit Price QoQ" : "Avg Price QoQ";
+  const flowLabel = `Net Flow (${w2Label})`;
+  const headProps = { sortKey, sortDesc, onSort: toggleSort };
 
   if (error) return <p className="text-sm text-destructive">Failed to load ETF comparison: {error.message}</p>;
   if (isLoading && !comparisonData) return <Skeleton className="h-96 w-full rounded-xl" />;
@@ -306,9 +359,9 @@ export function EtfOverviewStyleTable() {
           <TableHeader>
             <TableRow>
               <TableHead />
-              <GroupHeadingCell label="Gold ETF" colorClass="text-amber-800 dark:text-amber-400" />
-              <GroupHeadingCell label="Silver ETF" colorClass="text-slate-600 dark:text-slate-300" />
-              <GroupHeadingCell label="Total (Gold + Silver)" colorClass="text-[var(--toolbar-accent)]" />
+              <GroupHeadingCell label="Total (Gold + Silver)" colorClass="text-[var(--toolbar-accent)]" span={6} className={GROUP_DIVIDER_CLASS} />
+              <GroupHeadingCell label="Gold ETF" colorClass="text-amber-800 dark:text-amber-400" span={5} className={GROUP_DIVIDER_CLASS} />
+              <GroupHeadingCell label="Silver ETF" colorClass="text-slate-600 dark:text-slate-300" span={5} />
             </TableRow>
             <TableRow>
               <TableHead className="align-bottom">
@@ -316,92 +369,110 @@ export function EtfOverviewStyleTable() {
                   AMC{sortKey === "amc" ? (sortDesc ? " ↓" : " ↑") : ""}
                 </button>
               </TableHead>
-              <SortHead label={COLUMN_LABELS.gPrice} sk="gPrice" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1"} sk="g1" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2"} sk="g2" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={COLUMN_LABELS.gTotal} sk="gTotal" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} className={GROUP_DIVIDER_CLASS} />
-              <SortHead label={COLUMN_LABELS.sPrice} sk="sPrice" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1"} sk="s1" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2"} sk="s2" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={COLUMN_LABELS.sTotal} sk="sTotal" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} className={GROUP_DIVIDER_CLASS} />
-              <SortHead label={COLUMN_LABELS.tPrice} sk="tPrice" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1"} sk="t1" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2"} sk="t2" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
-              <SortHead label={COLUMN_LABELS.tTotal} sk="tTotal" sortKey={sortKey} sortDesc={sortDesc} onSort={toggleSort} />
+              <SortHead label={w1Label} sk="t1" {...headProps} />
+              <SortHead label={w2Label} sk="t2" {...headProps} />
+              <SortHead label="Total QoQ" sk="tTotal" {...headProps} />
+              <SortHead label="AUM Mkt Share" sk="tShare" {...headProps} />
+              <SortHead label={flowLabel} sk="tFlow" {...headProps} />
+              <SortHead label="Net Flow Share" sk="tFlowShare" {...headProps} className={GROUP_DIVIDER_CLASS} />
+              <SortHead label={priceLabel} sk="gPrice" {...headProps} />
+              <SortHead label={w1Label} sk="g1" {...headProps} />
+              <SortHead label={w2Label} sk="g2" {...headProps} />
+              <SortHead label="Total QoQ" sk="gTotal" {...headProps} />
+              <SortHead label={flowLabel} sk="gFlow" {...headProps} className={GROUP_DIVIDER_CLASS} />
+              <SortHead label={priceLabel} sk="sPrice" {...headProps} />
+              <SortHead label={w1Label} sk="s1" {...headProps} />
+              <SortHead label={w2Label} sk="s2" {...headProps} />
+              <SortHead label="Total QoQ" sk="sTotal" {...headProps} />
+              <SortHead label={flowLabel} sk="sFlow" {...headProps} />
             </TableRow>
           </TableHeader>
           <TableBody>
             {sorted.map((r) => (
               <TableRow key={r.amc}>
                 <TableCell className="font-medium">{r.amc}</TableCell>
-                <PctCell value={r.gPrice} />
-                <AumCell value={r.g1} />
-                <AumCell value={r.g2} />
-                <PctCell value={r.gTotal} className={GROUP_DIVIDER_CLASS} />
-                <PctCell value={r.sPrice} />
-                <AumCell value={r.s1} />
-                <AumCell value={r.s2} />
-                <PctCell value={r.sTotal} className={GROUP_DIVIDER_CLASS} />
-                <PctCell value={r.tPrice} />
                 <AumCell value={r.t1} className="font-medium" />
                 <AumCell value={r.t2} className="font-medium" />
                 <PctCell value={r.tTotal} />
+                <SharePctCell value={r.tShare} />
+                <FlowCell value={r.tFlow} />
+                <SharePctCell value={r.tFlowShare} className={GROUP_DIVIDER_CLASS} />
+                <PctCell value={r.gPrice} />
+                <AumCell value={r.g1} />
+                <AumCell value={r.g2} />
+                <PctCell value={r.gTotal} />
+                <FlowCell value={r.gFlow} className={GROUP_DIVIDER_CLASS} />
+                <PctCell value={r.sPrice} />
+                <AumCell value={r.s1} />
+                <AumCell value={r.s2} />
+                <PctCell value={r.sTotal} />
+                <FlowCell value={r.sFlow} />
               </TableRow>
             ))}
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell className="font-medium">Total ({rows.filter((r) => r.g1 != null || r.g2 != null).length} Gold / {rows.filter((r) => r.s1 != null || r.s2 != null).length} Silver AMCs)</TableCell>
-              <PctCell value={tgPrice} />
-              <AumCell value={tg1} className="font-medium" />
-              <AumCell value={tg2} className="font-medium" />
-              <PctCell value={tgTotal} className={GROUP_DIVIDER_CLASS} />
-              <PctCell value={tsPrice} />
-              <AumCell value={ts1} className="font-medium" />
-              <AumCell value={ts2} className="font-medium" />
-              <PctCell value={tsTotal} className={GROUP_DIVIDER_CLASS} />
-              <PctCell value={ttPrice} />
+              <TableCell className="font-medium">
+                Total ({rows.filter((r) => r.g1 != null || r.g2 != null).length} Gold / {rows.filter((r) => r.s1 != null || r.s2 != null).length} Silver AMCs)
+              </TableCell>
               <AumCell value={tt1} className="font-medium" />
               <AumCell value={tt2} className="font-medium" />
               <PctCell value={ttTotal} />
+              <SharePctCell value={tt2 != null ? 1 : null} />
+              <FlowCell value={ttFlow} />
+              <SharePctCell value={ttFlow != null ? 1 : null} className={GROUP_DIVIDER_CLASS} />
+              <PctCell value={tgPrice} />
+              <AumCell value={tg1} className="font-medium" />
+              <AumCell value={tg2} className="font-medium" />
+              <PctCell value={tgTotal} />
+              <FlowCell value={tgFlow} className={GROUP_DIVIDER_CLASS} />
+              <PctCell value={tsPrice} />
+              <AumCell value={ts1} className="font-medium" />
+              <AumCell value={ts2} className="font-medium" />
+              <PctCell value={tsTotal} />
+              <FlowCell value={tsFlow} />
             </TableRow>
-            {mcxData?.rows.map((row) => (
-              <TableRow key={row.metal} className="bg-muted/30">
-                <TableCell className="font-medium" title="Front-month MCX futures contract — no true spot market exists for gold/silver.">
-                  {row.displayName}
-                  {row.contractExpiryDate && (
-                    <span className="font-normal text-muted-foreground"> ({formatReportPeriodLabel(row.contractExpiryDate.slice(0, 7))})</span>
-                  )}
-                </TableCell>
-                {row.metal === "gold" ? (
-                  <>
-                    <PctCell value={row.deltaPct} />
-                    <TableCell className="text-right tabular-nums">{row.quarterEndPriceInr != null ? `${formatPriceInr(row.quarterEndPriceInr)}/${row.unit}` : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.livePriceInr != null ? `${formatPriceInr(row.livePriceInr)}/${row.unit}` : "—"}</TableCell>
-                    {dashCell(GROUP_DIVIDER_CLASS)}
-                    {dashCell()}
-                    {dashCell()}
-                    {dashCell()}
-                    {dashCell(GROUP_DIVIDER_CLASS)}
-                  </>
-                ) : (
-                  <>
-                    {dashCell()}
-                    {dashCell()}
-                    {dashCell()}
-                    {dashCell(GROUP_DIVIDER_CLASS)}
-                    <PctCell value={row.deltaPct} />
-                    <TableCell className="text-right tabular-nums">{row.quarterEndPriceInr != null ? `${formatPriceInr(row.quarterEndPriceInr)}/${row.unit}` : "—"}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.livePriceInr != null ? `${formatPriceInr(row.livePriceInr)}/${row.unit}` : "—"}</TableCell>
-                    {dashCell(GROUP_DIVIDER_CLASS)}
-                  </>
-                )}
-                {dashCell()}
-                {dashCell()}
-                {dashCell()}
-                {dashCell()}
-              </TableRow>
-            ))}
+            {mcxData?.rows.map((row) => {
+              const priceCells = (
+                <>
+                  <PctCell value={row.deltaPct} />
+                  <TableCell className="text-right tabular-nums">{row.quarterEndPriceInr != null ? `${formatPriceInr(row.quarterEndPriceInr)}/${row.unit}` : "—"}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.livePriceInr != null ? `${formatPriceInr(row.livePriceInr)}/${row.unit}` : "—"}</TableCell>
+                </>
+              );
+              const blankPriceCells = (
+                <>
+                  {dashCell()}
+                  {dashCell()}
+                  {dashCell()}
+                </>
+              );
+              return (
+                <TableRow key={row.metal} className="bg-muted/30">
+                  <TableCell
+                    className="font-medium"
+                    title="Front-month MCX futures contract — no true spot market exists for gold/silver. Its price change is always quarter-end to live."
+                  >
+                    {row.displayName}
+                    {row.contractExpiryDate && (
+                      <span className="font-normal text-muted-foreground"> ({formatReportPeriodLabel(row.contractExpiryDate.slice(0, 7))})</span>
+                    )}
+                  </TableCell>
+                  {dashCell()}
+                  {dashCell()}
+                  {dashCell()}
+                  {dashCell()}
+                  {dashCell()}
+                  {dashCell(GROUP_DIVIDER_CLASS)}
+                  {row.metal === "gold" ? priceCells : blankPriceCells}
+                  {dashCell()}
+                  {dashCell(GROUP_DIVIDER_CLASS)}
+                  {row.metal === "silver" ? priceCells : blankPriceCells}
+                  {dashCell()}
+                  {dashCell()}
+                </TableRow>
+              );
+            })}
           </TableFooter>
         </Table>
       </div>
