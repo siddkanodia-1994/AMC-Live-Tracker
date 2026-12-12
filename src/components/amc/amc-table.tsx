@@ -104,6 +104,8 @@ const GOLD_SILVER_TITLE =
 // decoration. Thin/low-opacity deliberately: with three groups now, two of
 // these run at once, and a heavier rule at every boundary starts to look
 // like a grid rather than a soft grouping cue.
+// Number cells in Geist medium: Calibri/Carlito at 400 renders faint on macOS.
+const NUMBER_FONT_CLASS = "[&_td.tabular-nums]:font-[family-name:var(--font-geist-sans)] [&_td.tabular-nums]:font-medium";
 const GROUP_DIVIDER_CLASS = "border-r-2 border-r-slate-500 dark:border-r-slate-400";
 
 const NET_FLOW_TITLE =
@@ -619,7 +621,7 @@ export function AmcTable({
 
       {isBlendPending && <Skeleton className="h-96 w-full rounded-lg" />}
       <div className={`overflow-x-auto rounded-lg border bg-card ${isBlendPending ? "hidden" : ""}`}>
-        <Table className={showNetFlow ? "text-sm" : "text-base"}>
+        <Table className={`${showNetFlow ? "text-sm" : "text-base"} ${NUMBER_FONT_CLASS}`}>
           <TableHeader>
             <TableRow>
               <TableHead />
