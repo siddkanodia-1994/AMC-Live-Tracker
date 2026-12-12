@@ -18,7 +18,14 @@ export async function GET(request: Request) {
 
   try {
     if (asOfDate) {
-      const snapshot = await computeOverviewAsOf(asOfDate);
+      // Same Gold/Silver blend as live mode, read for the chosen date (and
+      // its previous snapshot day) from the same ETF daily series, so a past
+      // date with the toggle on includes Gold/Silver like every other view.
+      const asOfSnapshot = await computeOverviewAsOf(asOfDate);
+      const snapshot =
+        blendGoldSilverAmcIds.length > 0
+          ? { ...asOfSnapshot, ...(await applyGoldSilverBlendToLiveSnapshot(asOfSnapshot, blendGoldSilverAmcIds)) }
+          : asOfSnapshot;
       return NextResponse.json(snapshot);
     }
     // computeLiveAum now fetches Nifty 50/500 as part of its own single
