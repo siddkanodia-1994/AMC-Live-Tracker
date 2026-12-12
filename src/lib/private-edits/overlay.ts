@@ -24,6 +24,8 @@ export interface PrivateEdits {
   sipPct: Record<string, Record<string, number | null>>;
   /** The AUM Summary's manual FY row: fiscal year → slug → AUM (₹ Cr). */
   manualFy?: Record<string, Record<string, number | null>>;
+  /** The row above it, that year's Q4: fiscal year → slug → AUM (₹ Cr). */
+  manualQ4?: Record<string, Record<string, number | null>>;
   /** The manual FY row's year label (2029 = FY 2029). */
   manualFyYear?: number;
   /** The AUM Summary Industry tab's debt growth rate (fraction). */
@@ -49,6 +51,7 @@ export function parsePrivateEdits(raw: string | null): PrivateEdits {
       sipPct: obj(x.sipPct),
       ...(typeof x.targetFy === "number" && Number.isInteger(x.targetFy) ? { targetFy: x.targetFy } : {}),
       ...(x.manualFy && typeof x.manualFy === "object" && !Array.isArray(x.manualFy) ? { manualFy: obj(x.manualFy) } : {}),
+      ...(x.manualQ4 && typeof x.manualQ4 === "object" && !Array.isArray(x.manualQ4) ? { manualQ4: obj(x.manualQ4) } : {}),
       ...(isManualFy(x.manualFyYear) ? { manualFyYear: x.manualFyYear } : {}),
       ...(isDebtRate(x.industryDebtRate) ? { industryDebtRate: x.industryDebtRate } : {}),
     };
@@ -67,6 +70,7 @@ export function countPrivateEdits(e: PrivateEdits): number {
     nested(e.pe) +
     nested(e.sipPct) +
     nested(e.manualFy ?? {}) +
+    nested(e.manualQ4 ?? {}) +
     (e.targetFy !== undefined ? 1 : 0) +
     (e.manualFyYear !== undefined ? 1 : 0) +
     (e.industryDebtRate !== undefined ? 1 : 0)
@@ -116,11 +120,16 @@ export function overlaySipPct<T extends { amcId: number; quarters: Record<string
 }
 
 export function overlayManualFy(row: ManualFyRow, e: PrivateEdits): ManualFyRow {
-  if (e.manualFyYear === undefined && !e.manualFy) return row;
+  if (e.manualFyYear === undefined && !e.manualFy && !e.manualQ4) return row;
   let out: ManualFyRow = { ...row, fiscalYear: e.manualFyYear ?? row.fiscalYear };
   for (const [fy, bySlug] of Object.entries(e.manualFy ?? {})) {
     for (const [slug, v] of Object.entries(bySlug)) {
       if (v === null || (typeof v === "number" && Number.isFinite(v))) out = withManualFyValue(out, Number(fy), slug, v);
+    }
+  }
+  for (const [fy, bySlug] of Object.entries(e.manualQ4 ?? {})) {
+    for (const [slug, v] of Object.entries(bySlug)) {
+      if (v === null || (typeof v === "number" && Number.isFinite(v))) out = withManualFyValue(out, Number(fy), slug, v, "q4");
     }
   }
   return out;
@@ -157,6 +166,12 @@ export function withManualFy(e: PrivateEdits, fiscalYear: number, slug: string, 
   return { ...e, manualFy: { ...all, [k]: { ...all[k], [slug]: value } } };
 }
 
+export function withManualQ4(e: PrivateEdits, fiscalYear: number, slug: string, value: number | null): PrivateEdits {
+  const k = String(fiscalYear);
+  const all = e.manualQ4 ?? {};
+  return { ...e, manualQ4: { ...all, [k]: { ...all[k], [slug]: value } } };
+}
+
 export function withManualFyYear(e: PrivateEdits, fiscalYear: number): PrivateEdits {
   return { ...e, manualFyYear: fiscalYear };
 }
@@ -183,6 +198,7 @@ export type PrivateCell =
   | { kind: "sipPct"; amcId: number; quarterKey: string }
   | { kind: "targetFy" }
   | { kind: "manualFy"; fiscalYear: number; slug: string }
+  | { kind: "manualQ4"; fiscalYear: number; slug: string }
   | { kind: "manualFyYear" }
   | { kind: "industryDebtRate" };
 
@@ -207,6 +223,8 @@ export function isPrivateCell(e: PrivateEdits, cell: PrivateCell): boolean {
       return e.targetFy !== undefined;
     case "manualFy":
       return has(e.manualFy?.[String(c.fiscalYear)], c.slug);
+    case "manualQ4":
+      return has(e.manualQ4?.[String(c.fiscalYear)], c.slug);
     case "manualFyYear":
       return e.manualFyYear !== undefined;
     case "industryDebtRate":
@@ -257,6 +275,13 @@ export function withoutCell(e: PrivateEdits, cell: PrivateCell): PrivateEdits {
       const rest = { ...e };
       if (Object.keys(all).length) rest.manualFy = all;
       else delete rest.manualFy;
+      return rest;
+    }
+    case "manualQ4": {
+      const all = setOrDrop(e.manualQ4 ?? {}, String(c.fiscalYear), without(e.manualQ4?.[String(c.fiscalYear)], c.slug));
+      const rest = { ...e };
+      if (Object.keys(all).length) rest.manualQ4 = all;
+      else delete rest.manualQ4;
       return rest;
     }
     case "manualFyYear": {

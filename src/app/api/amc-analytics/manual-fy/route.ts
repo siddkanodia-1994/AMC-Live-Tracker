@@ -7,7 +7,7 @@ import { getManualFyRow, setManualFyValue, setManualFyYear } from "@/lib/aum/man
 // The AUM Summary's manual FY row (shown with "Project Q4" on): GET the
 // row; POST { fiscalYear } picks the year shown for every AMC, POST
 // { fiscalYear, slug, value } sets one AMC's AUM for that year (null
-// clears it). Saving is owner-only; visitors' edits stay in their browser.
+// clears it); add part: "q4" for that year's Q4 (Q4 FY 2028) instead. Saving is owner-only; visitors' edits stay in their browser.
 export const GET = withErrorHandling(async () => {
   return NextResponse.json(await getManualFyRow());
 });
@@ -24,5 +24,7 @@ export const POST = withOwnerAuth(withErrorHandling(async (request: Request) => 
   if (value !== null && !(typeof value === "number" && Number.isFinite(value) && value >= 0)) {
     return NextResponse.json({ error: "value must be a non-negative number or null" }, { status: 400 });
   }
-  return NextResponse.json(await setManualFyValue(fiscalYear, body.slug, value));
+  const part = body.part ?? "fy";
+  if (part !== "fy" && part !== "q4") return NextResponse.json({ error: 'part must be "fy" or "q4"' }, { status: 400 });
+  return NextResponse.json(await setManualFyValue(fiscalYear, body.slug, value, part));
 }));

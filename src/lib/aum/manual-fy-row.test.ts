@@ -17,4 +17,14 @@ describe("manual FY row", () => {
     expect(parseManualFyRow("nope")).toEqual(EMPTY_MANUAL_FY_ROW);
     expect(parseManualFyRow(JSON.stringify({ fiscalYear: 1999, values: { "2028": { "Bad Slug": 1, ok: "x" }, x: {} } }))).toEqual(EMPTY_MANUAL_FY_ROW);
   });
+
+  it("keeps the Q4 figures apart from the full-year ones", () => {
+    let r = withManualFyValue(EMPTY_MANUAL_FY_ROW, 2028, "hdfc-mutual-fund", 589000);
+    r = withManualFyValue(r, 2028, "hdfc-mutual-fund", 620000, "q4");
+    expect(manualFyValue(r, 2028, "hdfc-mutual-fund")).toBe(589000);
+    expect(manualFyValue(r, 2028, "hdfc-mutual-fund", "q4")).toBe(620000);
+    expect(parseManualFyRow(JSON.stringify(r))).toEqual(r);
+    r = withManualFyValue(r, 2028, "hdfc-mutual-fund", null, "q4");
+    expect(r).toEqual({ fiscalYear: 2028, values: { "2028": { "hdfc-mutual-fund": 589000 } } });
+  });
 });
