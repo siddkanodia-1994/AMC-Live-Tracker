@@ -211,6 +211,8 @@
 /* Projected next quarter (today's live AUM held for the quarter): italic, dashed underline. */
 .aa .pl-period tr.pl-proj td { font-style: italic; border-bottom: 1px dashed var(--pl-color-text-muted); }
 .aa .pl-period tr.pl-proj td:first-child { padding-left: 12px; }
+/* Only the projected rows' labels are italic; their numbers read upright like the rest of the table. */
+.aa .pl-period tr.pl-proj td:nth-child(n+2) { font-style: normal; }
 /* Manually entered later year (FY 2028): the AUM is a typed input cell. */
 .aa .pl-period td.pl-c-in { padding-top: 2px; padding-bottom: 2px; }
 .aa .pl-period td.pl-c-in .vm-in { border-color: #3b78d8; background: #fff; font-weight: 600; padding: 1px 6px; }
