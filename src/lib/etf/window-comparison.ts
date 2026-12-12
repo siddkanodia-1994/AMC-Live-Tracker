@@ -22,6 +22,7 @@ export interface EtfWindowComparisonRow {
   window2: EtfWindowFigures;
   priceOnlyPct: number | null; // split-adjusted NAV(window2.end) / NAV(window1.end) - 1
   avgPriceOnlyPct: number | null; // mean split-adjusted NAV over window2 / mean over window1 - 1
+  avgVsExitPriceOnlyPct: number | null; // mean split-adjusted NAV over window2 / NAV(window1.end) - 1
 }
 
 export interface EtfDataBounds {
@@ -118,6 +119,9 @@ export async function getEtfWindowComparison(window1: DateWindow, window2: DateW
       window2: figuresForWindow(series, window2),
       priceOnlyPct,
       avgPriceOnlyPct,
+      // Units held at window 1's end, valued at window 2's average NAV:
+      // the no-flow baseline for window 2's Average AUM.
+      avgVsExitPriceOnlyPct: nav1 != null && avgNav2 != null && nav1 !== 0 ? avgNav2 / nav1 - 1 : null,
     };
   });
 }

@@ -235,9 +235,21 @@ export function EtfOverviewStyleTable() {
       const t1 = sumOrNull(g1, s1);
       const t2 = sumOrNull(g2, s2);
       const tTotal = t1 != null && t1 !== 0 && t2 != null ? (t2 - t1) / t1 : null;
-      const gW = gPrice != null && g1 ? g1 : 0;
-      const sW = sPrice != null && s1 ? s1 : 0;
-      const tPrice = gW + sW > 0 ? (gW * (gPrice ?? 0) + sW * (sPrice ?? 0)) / (gW + sW) : null;
+      let tPrice: number | null;
+      if (showExit) {
+        // Exit: window-1 exit AUM carried at exit-to-exit price returns.
+        const gW = gPrice != null && g1 ? g1 : 0;
+        const sW = sPrice != null && s1 ? s1 : 0;
+        tPrice = gW + sW > 0 ? (gW * (gPrice ?? 0) + sW * (sPrice ?? 0)) / (gW + sW) : null;
+      } else {
+        // Average: what window 2's average AUM would have been with no
+        // window-2 flows -- units held at window 1's end valued at window 2's
+        // average NAV -- vs window 1's average AUM.
+        const gNoFlow = g && gPrice != null && g.avgVsExitPriceOnlyPct != null && g.window1.exitAumCr != null ? g.window1.exitAumCr * (1 + g.avgVsExitPriceOnlyPct) : null;
+        const sNoFlow = s && sPrice != null && s.avgVsExitPriceOnlyPct != null && s.window1.exitAumCr != null ? s.window1.exitAumCr * (1 + s.avgVsExitPriceOnlyPct) : null;
+        const base1 = (gNoFlow != null ? (g1 ?? 0) : 0) + (sNoFlow != null ? (s1 ?? 0) : 0);
+        tPrice = base1 > 0 ? ((gNoFlow ?? 0) + (sNoFlow ?? 0)) / base1 - 1 : null;
+      }
       const row: RowData = { amc: r.amc, t1, t2, tTotal, tPrice, tShare: null, tFlow: sumOrNull(gFlow, sFlow), tFlowShare: null, gPrice, g1, g2, gTotal, gFlow, sPrice, s1, s2, sTotal, sFlow };
       return row;
     });
@@ -297,6 +309,7 @@ export function EtfOverviewStyleTable() {
   const w1Label = quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1";
   const w2Label = quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2";
   const priceLabel = showExit ? "Exit Price QoQ" : "Avg Price QoQ";
+  const totalPriceLabel = showExit ? "Exit Price QoQ" : "No-Flow QoQ";
   const flowLabel = `Net Flow (${w2Label})`;
   const headProps = { sortKey, sortDesc, onSort: toggleSort };
 
@@ -384,7 +397,7 @@ export function EtfOverviewStyleTable() {
               <SortHead label={w1Label} sk="t1" {...headProps} />
               <SortHead label={w2Label} sk="t2" {...headProps} />
               <SortHead label="Total QoQ" sk="tTotal" {...headProps} />
-              <SortHead label={priceLabel} sk="tPrice" {...headProps} className={DERIVED_CLASS} />
+              <SortHead label={totalPriceLabel} sk="tPrice" {...headProps} className={DERIVED_CLASS} />
               <SortHead label="AUM Mkt Share" sk="tShare" {...headProps} className={DERIVED_CLASS} />
               <SortHead label={flowLabel} sk="tFlow" {...headProps} className={DERIVED_CLASS} />
               <SortHead label="Net Flow Share" sk="tFlowShare" {...headProps} className={`${DERIVED_CLASS} ${GROUP_DIVIDER_CLASS}`} />
