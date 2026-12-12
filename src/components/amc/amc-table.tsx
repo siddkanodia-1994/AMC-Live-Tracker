@@ -104,7 +104,7 @@ const GOLD_SILVER_TITLE =
 // decoration. Thin/low-opacity deliberately: with three groups now, two of
 // these run at once, and a heavier rule at every boundary starts to look
 // like a grid rather than a soft grouping cue.
-const GROUP_DIVIDER_CLASS = "border-r border-blue-900/20 dark:border-blue-300/20";
+const GROUP_DIVIDER_CLASS = "border-r-2 border-r-slate-500 dark:border-r-slate-400";
 
 const NET_FLOW_TITLE =
   "Reported AUM minus what AUM would be if the prior period's holdings had simply been repriced through this month-end (no trading), divided by the prior period's reported AUM. Conflates investor subscriptions/redemptions with the manager's own buying/selling — an approximation, not a pure flows figure. Blank until a prior period + its daily-snapshot backfill exist. Same denominator as the AUM Growth tab's Net Flow %, so both show the same percentage for the same underlying flow amount.";
