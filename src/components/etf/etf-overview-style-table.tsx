@@ -14,7 +14,7 @@ import type { EtfLiveAum } from "@/lib/etf/compute-live-aum";
 import type { EtfWindowComparisonRow } from "@/lib/etf/window-comparison";
 
 const CUSTOM_VALUE = "custom";
-const GROUP_DIVIDER_CLASS = "border-r border-blue-900/20 dark:border-blue-300/20";
+const GROUP_DIVIDER_CLASS = "border-r-2 border-r-slate-500 dark:border-r-slate-400";
 // Yellow shading for the derived columns (price-only, share and flow).
 const DERIVED_CLASS = "bg-amber-50/70 dark:bg-amber-950/20";
 
@@ -387,7 +387,7 @@ export function EtfOverviewStyleTable() {
               <GroupHeadingCell label="Silver ETF" colorClass="text-slate-600 dark:text-slate-300" span={4} />
             </TableRow>
             <TableRow>
-              <TableHead className="align-bottom">
+              <TableHead className="align-bottom text-left!">
                 <button type="button" onClick={() => toggleSort("amc")} className="hover:text-foreground">
                   AMC{sortKey === "amc" ? (sortDesc ? " ↓" : " ↑") : ""}
                 </button>
