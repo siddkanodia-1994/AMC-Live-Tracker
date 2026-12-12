@@ -17,10 +17,9 @@ export function useLiveAum(initialData?: LiveAumSnapshot, asOfDate?: string) {
   const blendGoldSilverAmcIds = useActiveGoldSilverBlendAmcIds();
   const params = new URLSearchParams();
   if (historical) params.set("asOfDate", asOfDate!);
-  // Historical (asOfDate) mode reconstructs a past day's own data from
-  // scratch in overview-as-of.ts -- a separate code path this blend hasn't
-  // been extended to, so the param is only sent in live mode.
-  if (!historical && blendGoldSilverAmcIds.length > 0) params.set("blendGoldSilverAmcIds", blendGoldSilverAmcIds.join(","));
+  // Sent in both modes: the route applies the same Gold/Silver blend to a
+  // past date's reconstructed snapshot (overview-as-of.ts) as to live data.
+  if (blendGoldSilverAmcIds.length > 0) params.set("blendGoldSilverAmcIds", blendGoldSilverAmcIds.join(","));
   const qs = params.toString();
   return useSWR<LiveAumSnapshot>(qs ? `/api/live-aum?${qs}` : "/api/live-aum", fetcher, {
     // Historical snapshots never change, so don't poll or revalidate them --
