@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db/client";
 import { appSettings } from "../db/schema";
-import { parseManualFyRow, withManualFyValue, type ManualFyRow } from "./manual-fy-row";
+import { parseManualFyRow, withManualFyValue, type ManualFyPart, type ManualFyRow } from "./manual-fy-row";
 
 // The owner's shared manual FY row, one JSON value in app_settings.
 
@@ -26,8 +26,13 @@ export async function setManualFyYear(fiscalYear: number): Promise<ManualFyRow> 
   return next;
 }
 
-export async function setManualFyValue(fiscalYear: number, slug: string, value: number | null): Promise<ManualFyRow> {
-  const next = withManualFyValue(await getManualFyRow(), fiscalYear, slug, value);
+export async function setManualFyValue(
+  fiscalYear: number,
+  slug: string,
+  value: number | null,
+  part: ManualFyPart = "fy"
+): Promise<ManualFyRow> {
+  const next = withManualFyValue(await getManualFyRow(), fiscalYear, slug, value, part);
   await put(next);
   return next;
 }

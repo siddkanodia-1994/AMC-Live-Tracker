@@ -14,6 +14,7 @@ import {
   withInput,
   withManualFy,
   withManualFyYear,
+  withManualQ4,
   withoutCell,
   withPe,
   withSipPct,
@@ -109,6 +110,17 @@ describe("private edits overlay", () => {
     e = withoutCell(e, { kind: "manualFy", fiscalYear: 2028, slug: "sbi" });
     e = withoutCell(e, { kind: "manualFy", fiscalYear: 2028, slug: "hdfc-mutual-fund" });
     e = withoutCell(e, { kind: "manualFyYear" });
+    expect(e).toEqual(EMPTY_PRIVATE_EDITS);
+  });
+
+  it("lays a visitor's Q4 figure over the owner's and resets it", () => {
+    const owner = { fiscalYear: 2028, values: {}, q4Values: { "2028": { sbi: 90000 } } };
+    let e = withManualQ4(EMPTY_PRIVATE_EDITS, 2028, "sbi", 95000);
+    expect(overlayManualFy(owner, e).q4Values).toEqual({ "2028": { sbi: 95000 } });
+    expect(countPrivateEdits(e)).toBe(1);
+    expect(isPrivateCell(e, { kind: "manualQ4", fiscalYear: 2028, slug: "sbi" })).toBe(true);
+    expect(parsePrivateEdits(JSON.stringify(e))).toEqual(e);
+    e = withoutCell(e, { kind: "manualQ4", fiscalYear: 2028, slug: "sbi" });
     expect(e).toEqual(EMPTY_PRIVATE_EDITS);
   });
 });

@@ -14,7 +14,7 @@ import {
 } from "@/lib/aum/period-ledger";
 import { fyNumber, projectFyAverage } from "@/lib/aum/fy-projection";
 import { MANUAL_FY_MAX, manualFyValue } from "@/lib/aum/manual-fy-row";
-import { saveManualFyValue, saveManualFyYear, useManualFyRow } from "@/hooks/use-amc-analytics-inputs";
+import { saveManualFyValue, saveManualFyYear, saveManualQ4Value, useManualFyRow } from "@/hooks/use-amc-analytics-inputs";
 import { usePrivateMark } from "./private-edits-ui";
 import { SavedNumberInput } from "./sections";
 
@@ -131,6 +131,8 @@ function PeriodTable({
   // current FY's projected average (today's live AUM held for each trading
   // day left in the year), and above it a manually entered later year
   // (FY 2028 by default, label changeable) whose YoY is vs that projection.
+  // Above that, a typed Q4 of the same year (Q4 FY 2028, following the year
+  // picker), its YoY also vs the current FY's projection.
   const curFyLabel = model.fys.at(-1) ?? null;
   const curFy = fyNumber(curFyLabel);
   const fyProj =
@@ -140,6 +142,7 @@ function PeriodTable({
   const markOf = usePrivateMark();
   const manualFy = curFy != null ? Math.max(manual.data.fiscalYear, curFy + 1) : manual.data.fiscalYear;
   const manualValue = manualFyValue(manual.data, manualFy, slug);
+  const manualQ4Value = manualFyValue(manual.data, manualFy, slug, "q4");
   const manualYears = curFy != null ? Array.from({ length: Math.max(1, MANUAL_FY_MAX - curFy) }, (_, i) => curFy + 1 + i) : [manualFy];
 
   const selRows = (kind: LedgerPeriodKind) => {
@@ -202,6 +205,24 @@ function PeriodTable({
     if (!fyProj || curFy == null) return null;
     const yearMark = markOf({ kind: "manualFyYear" });
     return [
+      <tr key="fy-manual-q4" className="pl-cur pl-manual" title={`Typed Q4 FY ${manualFy} daily-average AUM; YoY is vs FY ${curFy} (proj.)`}>
+        <td className="pl-c-sel">
+          <span className="pl-manual-q4">Q4 FY {manualFy}</span>
+        </td>
+        <td className="pl-c-in">
+          <SavedNumberInput
+            value={manualQ4Value}
+            decimals={0}
+            grouped
+            placeholder="Enter"
+            ariaLabel={`Q4 FY ${manualFy} AUM (₹ Cr)`}
+            onSave={(v) => saveManualQ4Value(manualFy, slug, v)}
+            mine={markOf({ kind: "manualQ4", fiscalYear: manualFy, slug })}
+          />
+        </td>
+        <td className="pl-c-chg">{manualQ4Value != null ? <Badge change={ledgerChange(manualQ4Value, fyProj.value)} /> : null}</td>
+        <td />
+      </tr>,
       <tr key="fy-manual" className="pl-cur pl-manual" title={`Typed FY ${manualFy} daily-average AUM; YoY is vs FY ${curFy} (proj.)`}>
         <td className="pl-c-sel">
           <span className={yearMark ? "vm-mine" : undefined}>

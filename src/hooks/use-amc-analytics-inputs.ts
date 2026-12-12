@@ -14,6 +14,7 @@ import {
   withInput,
   withManualFy,
   withManualFyYear,
+  withManualQ4,
   withPe,
   withTargetFy,
 } from "@/lib/private-edits/overlay";
@@ -176,6 +177,15 @@ export async function saveManualFyValue(fiscalYear: number, slug: string, value:
   const shared = await saveSharedOrPrivate(
     () => postJson(manualFyKey, { fiscalYear, slug, value }),
     () => updatePrivateEdits((e) => withManualFy(e, fiscalYear, slug, value))
+  );
+  if (shared) await globalMutate(manualFyKey);
+}
+
+/** One AMC's Q4 AUM for the manual year (Q4 FY 2028): owner for everyone, visitor in this browser. */
+export async function saveManualQ4Value(fiscalYear: number, slug: string, value: number | null): Promise<void> {
+  const shared = await saveSharedOrPrivate(
+    () => postJson(manualFyKey, { fiscalYear, slug, value, part: "q4" }),
+    () => updatePrivateEdits((e) => withManualQ4(e, fiscalYear, slug, value))
   );
   if (shared) await globalMutate(manualFyKey);
 }
