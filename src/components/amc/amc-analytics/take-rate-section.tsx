@@ -12,11 +12,14 @@ import {
   takeRateValue,
   TER_AS_OF,
   TER_EX_GST,
+  TER_SEGMENTS,
   TER_SOURCES,
+  terForCheck,
   terVerdict,
   type AmcTakeRates,
   type CoreSegment,
   type Segment,
+  type TerSegment,
 } from "@/lib/amc-stock/take-rates";
 
 // AUM Predictor → take rate by fund category for all 8 listed AMCs:
@@ -113,7 +116,7 @@ export function TakeRateSection({ slug }: { slug: string }) {
       }.`,
     ];
     if (remark) lines.push(remark);
-    const ter = isCore(seg) ? TER_EX_GST[a.slug]?.[seg] : undefined;
+    const ter = isCore(seg) ? terForCheck(a.slug, seg) : undefined;
     const verdict = isCore(seg) ? terVerdict(seg, cell.value, ter, Boolean(remark?.includes("combined"))) : null;
     if (ter) lines.push(`TER check: ${ter.basis} = ${formatBps(ter.bps)} bps ex-GST.${verdict ? ` ${verdict.text}` : ""}`);
     if (verdict) {
@@ -129,16 +132,14 @@ export function TakeRateSection({ slug }: { slug: string }) {
     );
   };
 
-  const terCell = (a: AmcTakeRates, seg: CoreSegment) => {
+  const terCell = (a: AmcTakeRates, seg: TerSegment) => {
     const cur = a.slug === slug ? "is-cur" : "";
     const ter = TER_EX_GST[a.slug]?.[seg];
     if (!ter) {
       const why =
-        seg === "ETF"
-          ? `${a.label} · Equity ETF TERs not pulled yet (Nifty 50 ETFs run at about 2–5 bps).`
-          : a.slug === "canara-robeco-mutual-fund" && (seg === "Gold" || seg === "Silver")
-            ? "Canara Robeco has no gold or silver ETF."
-            : undefined;
+        a.slug === "canara-robeco-mutual-fund" && (seg === "Gold" || seg === "Silver")
+          ? "Canara Robeco has no gold or silver ETF."
+          : undefined;
       return (
         <td key={a.slug} className={`${cur} tr-none`} data-tip={why} tabIndex={why ? 0 : undefined}>
           —
@@ -194,7 +195,7 @@ export function TakeRateSection({ slug }: { slug: string }) {
       <section className="pl-panel" aria-label="TER ex-GST">
         <div className="pl-band tr-band-ter">
           TER ex-GST · from actual funds{" "}
-          <span className="pl-band-unit">bps · direct plans, AUM-weighted largest funds · gold/silver = ETF base TER · {TER_AS_OF}</span>
+          <span className="pl-band-unit">bps · direct plans, AUM-weighted largest funds · equity excludes hybrid · gold/silver = ETF base TER · {TER_AS_OF}</span>
         </div>
         <div className="tr-scroll">
           <table className="tr-t">
@@ -205,7 +206,7 @@ export function TakeRateSection({ slug }: { slug: string }) {
               </tr>
             </thead>
             <tbody>
-              {CORE_SEGMENTS.map((seg) => (
+              {TER_SEGMENTS.map((seg) => (
                 <tr key={seg}>
                   <th scope="row">{seg}</th>
                   {amcs.map((a) => terCell(a, seg))}
@@ -216,7 +217,9 @@ export function TakeRateSection({ slug }: { slug: string }) {
         </div>
         <p className="tr-note">
           Sources: {TER_SOURCES}. Direct plans carry no distributor commission, so this is close to the AMC&apos;s fee ceiling.
-          Equity TER usually sits 11–20 bps above the stated take rate (scheme costs, cheaper passive money in the book).
+          Equity is active equity only (no hybrid, index funds or ETFs); Hybrid is every SEBI hybrid category, arbitrage included.
+          Managements quote equity including hybrid, so the equity check above uses the AUM-weighted blend of the two rows, which
+          usually sits 0–12 bps above the stated take rate.
         </p>
       </section>
 
