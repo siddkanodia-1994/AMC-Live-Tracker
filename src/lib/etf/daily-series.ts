@@ -60,6 +60,20 @@ export async function getEtfCombinedDailySeriesBySchemeIds(
     realBySchemeId.get(r.schemeId)!.push({ date: r.snapshotDate, aum: Number(r.estimatedAumCr) });
   }
 
+  // A scheme's FIRST anchor (its launch month-end) has no estimate row:
+  // segments only write the days after their start anchor. Without it, an
+  // ETF is missing from its own launch month (e.g. HSBC Gold ETF, 30-Apr-26)
+  // and that month's industry exit/flow falls short by its whole AUM. Add
+  // any anchor in range that has no row of its own, at the anchor's value.
+  for (const r of lastAnchorRows) {
+    if (r.anchorDate < startDate || r.anchorDate > rangeEnd) continue;
+    const list = realBySchemeId.get(r.schemeId) ?? [];
+    if (list.some((p) => p.date === r.anchorDate)) continue;
+    list.push({ date: r.anchorDate, aum: Number(r.exitAumCr) });
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    realBySchemeId.set(r.schemeId, list);
+  }
+
   // Only schemes with an actual gap between their last real (backfilled)
   // data point and rangeEnd need any NAV at all -- a window entirely
   // covered by etf_daily_aum_estimate (e.g. any fully-closed historical

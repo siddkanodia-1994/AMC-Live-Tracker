@@ -21,6 +21,8 @@ export interface EtfWindowComparisonRow {
   window1: EtfWindowFigures;
   window2: EtfWindowFigures;
   priceOnlyPct: number | null; // split-adjusted NAV(window2.end) / NAV(window1.end) - 1
+  avgPriceOnlyPct: number | null; // mean split-adjusted NAV over window2 / mean over window1 - 1
+  avgVsExitPriceOnlyPct: number | null; // mean split-adjusted NAV over window2 / NAV(window1.end) - 1
 }
 
 export interface EtfDataBounds {
@@ -46,6 +48,17 @@ function figuresForWindow(series: EtfDailyPoint[], w: DateWindow): EtfWindowFigu
   const avgAumCr = inRange.reduce((sum, p) => sum + p.aum, 0) / inRange.length;
   const exitAumCr = inRange[inRange.length - 1].aum;
   return { avgAumCr, exitAumCr };
+}
+
+function meanNavInWindow(adjustedNav: NavPoint[], w: DateWindow): number | null {
+  let sum = 0;
+  let n = 0;
+  for (const p of adjustedNav) {
+    if (p.date < w.start || p.date > w.end) continue;
+    sum += p.nav;
+    n++;
+  }
+  return n > 0 ? sum / n : null;
 }
 
 function navOnOrBefore(adjustedNav: NavPoint[], date: string): number | null {
@@ -95,11 +108,20 @@ export async function getEtfWindowComparison(window1: DateWindow, window2: DateW
     const nav1 = navOnOrBefore(adjustedNav, window1.end);
     const nav2 = navOnOrBefore(adjustedNav, window2.end);
     const priceOnlyPct = nav1 != null && nav2 != null && nav1 !== 0 ? nav2 / nav1 - 1 : null;
+    // Average-vs-average price return, the price counterpart of Average AUM:
+    // mean NAV over each window (each scheme's own NAV days).
+    const avgNav1 = meanNavInWindow(adjustedNav, window1);
+    const avgNav2 = meanNavInWindow(adjustedNav, window2);
+    const avgPriceOnlyPct = avgNav1 != null && avgNav2 != null && avgNav1 !== 0 ? avgNav2 / avgNav1 - 1 : null;
     return {
       schemeId: s.id,
       window1: figuresForWindow(series, window1),
       window2: figuresForWindow(series, window2),
       priceOnlyPct,
+      avgPriceOnlyPct,
+      // Units held at window 1's end, valued at window 2's average NAV:
+      // the no-flow baseline for window 2's Average AUM.
+      avgVsExitPriceOnlyPct: nav1 != null && avgNav2 != null && nav1 !== 0 ? avgNav2 / nav1 - 1 : null,
     };
   });
 }
