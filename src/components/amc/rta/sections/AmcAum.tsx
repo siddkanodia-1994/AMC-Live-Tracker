@@ -1,5 +1,5 @@
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/AmcAum.tsx). Changes, all "port:": imports point at src/lib/rta; recharts 3.9 type notes; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 8b9ac95 (components/sections/AmcAum.tsx). Changes, all "port:": imports point at src/lib/rta; recharts 3.9 type notes; JSX leading spaces as {" "}.
 // AMC-wise Equity AUM: replica of the AMC tracker's Overview table (each AMC's live equity AUM, average
 // AUM this quarter vs last, exit AUM growth), grouped by the RTA that services the AMC, plus the RTA-level
 // exercise built on it: CAMS / KFintech equity AUM and share, daily and by fiscal quarter.
@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fqLabel, quarterBounds, rtaAmcSeries, rtaOf, type AmcHistory, type RtaAmcSeries } from "@/lib/rta/amcHistory";
 import { AMC_RTA } from "@/lib/rta/amcRta";
+import type { AumRow } from "@/lib/rta/data";
 import { RTAS, type RtaKey } from "@/lib/rta/quarterly";
 import { rtaShareFor } from "@/lib/rta/rtaShare";
 import { fmtLong, fmtMonYY, fmtShort, fq, fy, inr, mean, pct, rangeStart, type Range } from "@/lib/rta/stats";
@@ -42,11 +43,28 @@ function metrics(v: (number | null)[], dates: string[], q: [string, string], p: 
 }
 const ratio = (a: number | null, b: number | null) => (a != null && b ? a / b - 1 : null);
 
-export default function AmcAum({ hist, company, series }: { hist: AmcHistory | null; company: string; series: RtaAmcSeries | null }) {
+export default function AmcAum({ hist, company, series, aum }: { hist: AmcHistory | null; company: string; series: RtaAmcSeries | null; aum: AumRow[] }) {
   const cur: RtaKey = company === "KFINTECH" ? "KFINTECH" : "CAMS";
   const [filter, setFilter] = useState<Filter>("ALL");
   const [show, setShow] = useState<(typeof SHOW)[number]>(20);
   const [range, setRange] = useState<Range>("Jan-23");
+  const [kind, setKind] = useState<"eq" | "tot">("eq");
+
+  // Total AUM, daily: industry = our daily industry AUM (AMFI month-ends, NIFTY 500 / debt-rate in between);
+  // CAMS = industry × CAMS reported total AAUM share for the quarter (MOFSL ÷ AMFI); KFintech = industry − CAMS
+  const totCalc = useMemo(() => {
+    if (!aum.length) return null;
+    const rows = aum.map((r) => {
+      const c = r.tot * rtaShareFor("CAMS", `${fy(r.d)}-Q${fq(r.d)}`, false);
+      return { d: r.d, ind: r.tot, cams: c, kfin: r.tot - c };
+    });
+    const dates = rows.map((r) => r.d);
+    const lastD = dates[dates.length - 1];
+    const q = quarterBounds(lastD, 0), p = quarterBounds(lastD, 1);
+    const indM = metrics(rows.map((r) => r.ind), dates, q, p);
+    const sub: Record<RtaKey, Metrics> = { CAMS: metrics(rows.map((r) => r.cams), dates, q, p), KFINTECH: metrics(rows.map((r) => r.kfin), dates, q, p) };
+    return { rows, lastD, indM, sub };
+  }, [aum]);
 
   const calc = useMemo(() => {
     if (!hist || !series) return null;
@@ -71,6 +89,8 @@ export default function AmcAum({ hist, company, series }: { hist: AmcHistory | n
   }
   const { dates, lastD, q, p, indM, amcs, sub, unm, cams } = calc;
   const qLbl = fqLabel(lastD), pLbl = fqLabel(p[1]);
+  const isTot = kind === "tot" && !!totCalc;
+  const hInd = isTot ? totCalc!.indM : indM, hSub = isTot ? totCalc!.sub : sub, hLastD = isTot ? totCalc!.lastD : lastD;
   const listed = amcs.filter((a) => filter === "ALL" || a.rta === filter).sort((a, b) => b.m.live - a.m.live);
   const rows = show === 0 ? listed : listed.slice(0, show);
   const nQ = dates.filter((d) => d >= q[0]).length;
@@ -144,28 +164,55 @@ export default function AmcAum({ hist, company, series }: { hist: AmcHistory | n
         <div className="space-y-3 rounded-lg border bg-card p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Industry equity AUM · AMC-wise · {fmtLong(lastD)}</p>
-              <p className="font-mono text-2xl font-semibold tabular-nums">₹{inr(indM.live)} Cr</p>
+              <div role="group" aria-label="AMC-wise AUM kind" style={{ display: "inline-flex", gap: 4, marginBottom: 8 }}>
+                {(
+                  [
+                    ["tot", "Total"],
+                    ["eq", "Equity"],
+                  ] as const
+                ).map(([k, l]) => (
+                  <button key={k} type="button" className={kind === k ? btnOn : btnOff} aria-pressed={kind === k} onClick={() => setKind(k)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                {isTot ? `Industry total AUM · ${fmtLong(hLastD)}` : `Industry equity AUM · AMC-wise · ${fmtLong(lastD)}`}
+              </p>
+              <p className="font-mono text-2xl font-semibold tabular-nums">₹{inr(hInd.live)} Cr</p>
             </div>
             <p className="text-xs text-muted-foreground">
               {RTAS.map((r) => (
                 <span key={r.key} style={{ marginRight: 14 }}>
-                  <b style={{ color: COL[r.key] }}>{r.name}</b> ₹{inr(sub[r.key].live)} Cr · {pct(sub[r.key].live / indM.live)} · {qLbl} avg <Chg v={ratio(sub[r.key].avgQ, sub[r.key].avgP)} />{" "}QoQ
+                  <b style={{ color: COL[r.key] }}>{r.name}</b> ₹{inr(hSub[r.key].live)} Cr · {pct(hSub[r.key].live / hInd.live)} · {fqLabel(hLastD)} avg <Chg v={ratio(hSub[r.key].avgQ, hSub[r.key].avgP)} />{" "}QoQ
                 </span>
               ))}
-              <span>synced {new Date(hist.syncedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}</span>
+              <span>{isTot ? "CAMS = industry × reported total AUM share (MOFSL ÷ AMFI, latest reported quarter after Q2 FY27)" : `synced ${new Date(hist.syncedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" })}`}</span>
             </p>
           </div>
+          {isTot ? <p className="text-xs text-muted-foreground">The AMC-by-AMC table and the RTA chart further down stay on equity AUM: the AMC tracker publishes equity AUM only.</p> : null}
         </div>
       </div>
 
-      <AumLedger
-        series={[
-          { key: "IND", title: "Industry", color: "#333", rows: cams.rows.map((r) => ({ d: r.d, v: r.ind })) },
-          { key: "CAMS", title: "CAMS", color: COL.CAMS, rows: cams.rows.map((r) => ({ d: r.d, v: r.v })), note: `Before ${fmtLong(cams.from)}: industry × CAMS reported equity share × ${cams.k.toFixed(3)} (no AMC-wise data).` },
-          { key: "KFINTECH", title: "KFintech", color: COL.KFINTECH, rows: cams.rows.map((r) => ({ d: r.d, v: r.ind - r.v })), note: "Industry − CAMS." },
-        ]}
-      />
+      {isTot && totCalc ? (
+        <AumLedger
+          kind="total"
+          source="industry: daily industry AUM on AMFI month-ends; CAMS = industry × CAMS reported total AAUM share for the quarter (MOFSL ÷ AMFI, latest reported quarter after that); KFintech = industry − CAMS"
+          series={[
+            { key: "IND", title: "Industry", color: "#333", rows: totCalc.rows.map((r) => ({ d: r.d, v: r.ind })) },
+            { key: "CAMS", title: "CAMS", color: COL.CAMS, rows: totCalc.rows.map((r) => ({ d: r.d, v: r.cams })), note: "Industry total × CAMS reported total AAUM share for the quarter." },
+            { key: "KFINTECH", title: "KFintech", color: COL.KFINTECH, rows: totCalc.rows.map((r) => ({ d: r.d, v: r.kfin })), note: "Industry − CAMS." },
+          ]}
+        />
+      ) : (
+        <AumLedger
+          series={[
+            { key: "IND", title: "Industry", color: "#333", rows: cams.rows.map((r) => ({ d: r.d, v: r.ind })) },
+            { key: "CAMS", title: "CAMS", color: COL.CAMS, rows: cams.rows.map((r) => ({ d: r.d, v: r.v })), note: `Before ${fmtLong(cams.from)}: industry × CAMS reported equity share × ${cams.k.toFixed(3)} (no AMC-wise data).` },
+            { key: "KFINTECH", title: "KFintech", color: COL.KFINTECH, rows: cams.rows.map((r) => ({ d: r.d, v: r.ind - r.v })), note: "Industry − CAMS." },
+          ]}
+        />
+      )}
 
       <section className="pl-panel" aria-label="Equity AUM by AMC">
         <Band title="Equity AUM by AMC" unit={`₹ Cr · live equity AUM (holdings × prices) of ${amcs.length} AMCs · ${qLbl} to date = ${fmtShort(q[0])} – ${fmtShort(lastD)} (${nQ} days)`} />
