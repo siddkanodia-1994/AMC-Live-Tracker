@@ -303,8 +303,6 @@ export function EtfOverviewStyleTable() {
   const tgPrice = weightedAvg(rows.map((r) => [r.g1, r.gPrice]));
   const tsPrice = weightedAvg(rows.map((r) => [r.s1, r.sPrice]));
   const ttPrice = weightedAvg(rows.map((r) => [r.t1, r.tPrice]));
-  const tgFlow = sum(rows.map((r) => r.gFlow));
-  const tsFlow = sum(rows.map((r) => r.sFlow));
   const ttFlow = sum(rows.map((r) => r.tFlow));
   const w1Label = quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1";
   const w2Label = quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2";
@@ -385,8 +383,8 @@ export function EtfOverviewStyleTable() {
             <TableRow>
               <TableHead />
               <GroupHeadingCell label="Total (Gold + Silver)" colorClass="text-[var(--toolbar-accent)]" span={7} className={GROUP_DIVIDER_CLASS} />
-              <GroupHeadingCell label="Gold ETF" colorClass="text-amber-800 dark:text-amber-400" span={5} className={GROUP_DIVIDER_CLASS} />
-              <GroupHeadingCell label="Silver ETF" colorClass="text-slate-600 dark:text-slate-300" span={5} />
+              <GroupHeadingCell label="Gold ETF" colorClass="text-amber-800 dark:text-amber-400" span={4} className={GROUP_DIVIDER_CLASS} />
+              <GroupHeadingCell label="Silver ETF" colorClass="text-slate-600 dark:text-slate-300" span={4} />
             </TableRow>
             <TableRow>
               <TableHead className="align-bottom">
@@ -404,13 +402,11 @@ export function EtfOverviewStyleTable() {
               <SortHead label={priceLabel} sk="gPrice" {...headProps} />
               <SortHead label={w1Label} sk="g1" {...headProps} />
               <SortHead label={w2Label} sk="g2" {...headProps} />
-              <SortHead label="Total QoQ" sk="gTotal" {...headProps} />
-              <SortHead label={flowLabel} sk="gFlow" {...headProps} className={`${DERIVED_CLASS} ${GROUP_DIVIDER_CLASS}`} />
+              <SortHead label="Total QoQ" sk="gTotal" {...headProps} className={GROUP_DIVIDER_CLASS} />
               <SortHead label={priceLabel} sk="sPrice" {...headProps} />
               <SortHead label={w1Label} sk="s1" {...headProps} />
               <SortHead label={w2Label} sk="s2" {...headProps} />
               <SortHead label="Total QoQ" sk="sTotal" {...headProps} />
-              <SortHead label={flowLabel} sk="sFlow" {...headProps} className={DERIVED_CLASS} />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -427,13 +423,11 @@ export function EtfOverviewStyleTable() {
                 <PctCell value={r.gPrice} />
                 <AumCell value={r.g1} />
                 <AumCell value={r.g2} />
-                <PctCell value={r.gTotal} />
-                <FlowCell value={r.gFlow} className={`${DERIVED_CLASS} ${GROUP_DIVIDER_CLASS}`} />
+                <PctCell value={r.gTotal} className={GROUP_DIVIDER_CLASS} />
                 <PctCell value={r.sPrice} />
                 <AumCell value={r.s1} />
                 <AumCell value={r.s2} />
                 <PctCell value={r.sTotal} />
-                <FlowCell value={r.sFlow} className={DERIVED_CLASS} />
               </TableRow>
             ))}
           </TableBody>
@@ -452,13 +446,11 @@ export function EtfOverviewStyleTable() {
               <PctCell value={tgPrice} />
               <AumCell value={tg1} className="font-medium" />
               <AumCell value={tg2} className="font-medium" />
-              <PctCell value={tgTotal} />
-              <FlowCell value={tgFlow} className={`${DERIVED_CLASS} ${GROUP_DIVIDER_CLASS}`} />
+              <PctCell value={tgTotal} className={GROUP_DIVIDER_CLASS} />
               <PctCell value={tsPrice} />
               <AumCell value={ts1} className="font-medium" />
               <AumCell value={ts2} className="font-medium" />
               <PctCell value={tsTotal} />
-              <FlowCell value={tsFlow} className={DERIVED_CLASS} />
             </TableRow>
             {mcxData?.rows.map((row) => {
               const priceCells = (
@@ -494,10 +486,8 @@ export function EtfOverviewStyleTable() {
                   {dashCell()}
                   {dashCell(GROUP_DIVIDER_CLASS)}
                   {row.metal === "gold" ? priceCells : blankPriceCells}
-                  {dashCell()}
                   {dashCell(GROUP_DIVIDER_CLASS)}
                   {row.metal === "silver" ? priceCells : blankPriceCells}
-                  {dashCell()}
                   {dashCell()}
                 </TableRow>
               );
