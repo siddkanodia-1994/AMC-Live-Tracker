@@ -7,7 +7,11 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { MarketStatusBadge } from "@/components/layout/market-status-badge";
 import { useRegisterExport } from "@/components/layout/export-context";
 import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
-import { formatCr, formatDeltaCr, formatIndexLevel, formatPct, formatReportPeriodLabel, formatShortDate } from "@/lib/utils/format";
+import { formatCr as formatCr2dp, formatDeltaCr as formatDeltaCr2dp, formatIndexLevel, formatPct, formatReportPeriodLabel, formatShortDate } from "@/lib/utils/format";
+
+// Overview table shows ₹ crore figures without decimals (user request).
+const formatCr = (v: number) => formatCr2dp(v, 0);
+const formatDeltaCr = (v: number) => formatDeltaCr2dp(v, 0);
 import type { TopNOption } from "@/lib/utils/top-n";
 import type { AmcLiveAum, IndexBenchmarkRow } from "@/lib/aum/types";
 
@@ -104,7 +108,9 @@ const GOLD_SILVER_TITLE =
 // decoration. Thin/low-opacity deliberately: with three groups now, two of
 // these run at once, and a heavier rule at every boundary starts to look
 // like a grid rather than a soft grouping cue.
-const GROUP_DIVIDER_CLASS = "border-r border-blue-900/20 dark:border-blue-300/20";
+// Number cells in IBM Plex Sans medium: Calibri/Carlito at 400 renders faint on macOS.
+const NUMBER_FONT_CLASS = "[&_td.tabular-nums]:font-[family-name:var(--font-plex-numbers)] [&_td.tabular-nums]:font-medium";
+const GROUP_DIVIDER_CLASS = "border-r-2 border-r-slate-500 dark:border-r-slate-400";
 
 const NET_FLOW_TITLE =
   "Reported AUM minus what AUM would be if the prior period's holdings had simply been repriced through this month-end (no trading), divided by the prior period's reported AUM. Conflates investor subscriptions/redemptions with the manager's own buying/selling — an approximation, not a pure flows figure. Blank until a prior period + its daily-snapshot backfill exist. Same denominator as the AUM Growth tab's Net Flow %, so both show the same percentage for the same underlying flow amount.";
@@ -619,7 +625,7 @@ export function AmcTable({
 
       {isBlendPending && <Skeleton className="h-96 w-full rounded-lg" />}
       <div className={`overflow-x-auto rounded-lg border bg-card ${isBlendPending ? "hidden" : ""}`}>
-        <Table className={showNetFlow ? "text-sm" : "text-base"}>
+        <Table className={`${showNetFlow ? "text-sm" : "text-[14.5px]"} ${NUMBER_FONT_CLASS}`}>
           <TableHeader>
             <TableRow>
               <TableHead />

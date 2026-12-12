@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Carlito, Source_Serif_4 } from "next/font/google";
+import { Geist, Geist_Mono, Carlito, Source_Serif_4, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import { ThemeProvider } from "@/components/layout/theme-provider";
 import { ExportProvider } from "@/components/layout/export-context";
@@ -11,6 +11,13 @@ import { Footer } from "@/components/layout/footer";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
+  subsets: ["latin"],
+});
+
+// Numbers in the Overview / Gold & Silver tables (matches AMC Analytics).
+const plexNumbers = IBM_Plex_Sans({
+  variable: "--font-plex-numbers",
+  weight: ["500"],
   subsets: ["latin"],
 });
 
@@ -51,7 +58,7 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} ${carlito.variable} ${sourceSerif.variable} h-full antialiased`}
+      className={`${geistSans.variable} ${geistMono.variable} ${carlito.variable} ${sourceSerif.variable} ${plexNumbers.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>

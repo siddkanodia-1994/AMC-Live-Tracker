@@ -378,7 +378,7 @@ export function EtfOverviewStyleTable() {
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <Table>
+        <Table className="[&_td.tabular-nums]:font-[family-name:var(--font-plex-numbers)] [&_td.tabular-nums]:font-medium">
           <TableHeader>
             <TableRow>
               <TableHead />
