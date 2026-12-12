@@ -47,7 +47,9 @@
     { "crisilName": "UTI Gold Exchange Traded Fund", "schemeSlug": "uti-gold-etf" },
     { "crisilName": "UTI Silver Exchange Traded Fund", "schemeSlug": "uti-silver-etf" },
     { "crisilName": "Zerodha Gold ETF", "schemeSlug": "zerodha-gold-etf" },
-    { "crisilName": "Zerodha Silver ETF", "schemeSlug": "zerodha-silver-etf" }
+    { "crisilName": "Zerodha Silver ETF", "schemeSlug": "zerodha-silver-etf" },
+    { "crisilName": "Zerodha CASE Gold ETF", "schemeSlug": "zerodha-gold-etf" },
+    { "crisilName": "Zerodha CASE Silver ETF", "schemeSlug": "zerodha-silver-etf" }
   ],
   "excludedNames": [
     "Groww Gold ETF FOF",
