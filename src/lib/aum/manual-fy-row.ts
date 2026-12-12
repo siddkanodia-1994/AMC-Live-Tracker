@@ -17,10 +17,17 @@ export interface ManualFyRow {
   values: Record<string, Record<string, number>>;
   /** fiscal year → AMC slug → ₹ Cr Q4 daily-average AUM (Q4 FY 2028). Absent when empty. */
   q4Values?: Record<string, Record<string, number>>;
+  /** The Q4 row's YoY base, for every AMC. Absent = "fy" (vs FY (proj.)). */
+  q4Base?: ManualQ4Base;
 }
 
 /** Which typed figure: the full year, or its Q4. */
 export type ManualFyPart = "fy" | "q4";
+
+/** What the Q4 row's YoY is measured against: the current FY's projection, or its projected Q4. */
+export type ManualQ4Base = "fy" | "q4";
+
+export const isManualQ4Base = (v: unknown): v is ManualQ4Base => v === "fy" || v === "q4";
 
 export const EMPTY_MANUAL_FY_ROW: ManualFyRow = { fiscalYear: MANUAL_FY_DEFAULT, values: {} };
 
@@ -55,6 +62,7 @@ export function parseManualFyRow(raw: string | null | undefined): ManualFyRow {
       fiscalYear: isManualFy(x?.fiscalYear) ? x.fiscalYear : MANUAL_FY_DEFAULT,
       values,
       ...(Object.keys(q4Values).length ? { q4Values } : {}),
+      ...(x?.q4Base === "q4" ? { q4Base: "q4" as const } : {}),
     };
   } catch {
     return EMPTY_MANUAL_FY_ROW;
@@ -86,4 +94,12 @@ export function withManualFyValue(
 
 export function manualFyValue(row: ManualFyRow, fiscalYear: number, slug: string, part: ManualFyPart = "fy"): number | null {
   return (part === "q4" ? row.q4Values : row.values)?.[String(fiscalYear)]?.[slug] ?? null;
+}
+
+/** Sets the Q4 row's YoY base ("fy" is the default, so it is dropped). */
+export function withManualQ4Base(row: ManualFyRow, base: ManualQ4Base): ManualFyRow {
+  const out: ManualFyRow = { ...row };
+  if (base === "q4") out.q4Base = "q4";
+  else delete out.q4Base;
+  return out;
 }

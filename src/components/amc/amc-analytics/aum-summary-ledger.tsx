@@ -14,7 +14,7 @@ import {
 } from "@/lib/aum/period-ledger";
 import { fyNumber, projectFyAverage } from "@/lib/aum/fy-projection";
 import { MANUAL_FY_MAX, manualFyValue } from "@/lib/aum/manual-fy-row";
-import { saveManualFyValue, saveManualFyYear, saveManualQ4Value, useManualFyRow } from "@/hooks/use-amc-analytics-inputs";
+import { saveManualFyValue, saveManualFyYear, saveManualQ4Base, saveManualQ4Value, useManualFyRow } from "@/hooks/use-amc-analytics-inputs";
 import { usePrivateMark } from "./private-edits-ui";
 import { SavedNumberInput } from "./sections";
 
@@ -204,10 +204,28 @@ function PeriodTable({
   const fyExtraRows = () => {
     if (!fyProj || curFy == null) return null;
     const yearMark = markOf({ kind: "manualFyYear" });
+    const baseMark = markOf({ kind: "manualQ4Base" });
+    // The Q4 row's YoY: vs FY (proj.) by default, or (picked in the cell) vs
+    // the current FY's Q4: the projected quarter while it is still ahead,
+    // else that quarter as recorded so far.
+    const curQ4Label = `Q4 FY ${curFy}`;
+    const curQ4 =
+      projLabel === curQ4Label
+        ? { label: `${curQ4Label} (proj.)`, value: projValue }
+        : model.quarters.includes(curQ4Label)
+          ? { label: curQ4Label, value: model.period("q", curQ4Label).value }
+          : null;
+    const fyBaseLabel = `FY ${curFy} (proj.)`;
+    const q4Base = manual.data.q4Base === "q4" && curQ4 ? "q4" : "fy";
+    const q4VsFy = manualQ4Value != null ? ledgerChange(manualQ4Value, fyProj.value) : null;
+    const q4VsQ4 = manualQ4Value != null && curQ4 ? ledgerChange(manualQ4Value, curQ4.value) : null;
+    const q4Shown = q4Base === "q4" ? q4VsQ4 : q4VsFy;
+    const q4BaseLabel = q4Base === "q4" && curQ4 ? curQ4.label : fyBaseLabel;
+    const pctText = (c: number | null) => formatLedgerPct(c)?.text ?? "—";
     return [
-      <tr key="fy-manual-q4" className="pl-cur pl-manual" title={`Typed Q4 FY ${manualFy} daily-average AUM; YoY is vs FY ${curFy} (proj.)`}>
+      <tr key="fy-manual-q4" className="pl-cur pl-manual" title={`Typed Q4 FY ${manualFy} daily-average AUM; YoY is vs ${q4BaseLabel}`}>
         <td className="pl-c-sel">
-          <span className="pl-manual-q4">Q4 FY {manualFy}</span>
+          <span className="pl-manual-q4">Q4 FY {manualFy} (proj.)</span>
         </td>
         <td className="pl-c-in">
           <SavedNumberInput
@@ -220,7 +238,33 @@ function PeriodTable({
             mine={markOf({ kind: "manualQ4", fiscalYear: manualFy, slug })}
           />
         </td>
-        <td className="pl-c-chg">{manualQ4Value != null ? <Badge change={ledgerChange(manualQ4Value, fyProj.value)} /> : null}</td>
+        <td className="pl-c-chg">
+          {manualQ4Value != null ? (
+            <span className={`pl-base-pick${baseMark ? " vm-mine" : ""}`}>
+              <Badge change={q4Shown} />
+              {curQ4 ? (
+                <select
+                  aria-label={`Q4 FY ${manualFy} YoY base`}
+                  title={`YoY vs ${q4BaseLabel}; pick the base`}
+                  value={q4Base}
+                  onChange={(e) => void saveManualQ4Base(e.target.value === "q4" ? "q4" : "fy").catch(() => undefined)}
+                >
+                  <option value="fy">
+                    vs {fyBaseLabel}: {pctText(q4VsFy)}
+                  </option>
+                  <option value="q4">
+                    vs {curQ4.label}: {pctText(q4VsQ4)}
+                  </option>
+                </select>
+              ) : null}
+              {baseMark ? (
+                <button type="button" className="vm-reset" onClick={baseMark.onReset} aria-label="YoY base: back to the owner's" title="Back to the owner's choice">
+                  ↺
+                </button>
+              ) : null}
+            </span>
+          ) : null}
+        </td>
         <td />
       </tr>,
       <tr key="fy-manual" className="pl-cur pl-manual" title={`Typed FY ${manualFy} daily-average AUM; YoY is vs FY ${curFy} (proj.)`}>
@@ -234,7 +278,7 @@ function PeriodTable({
             >
               {manualYears.map((fy) => (
                 <option key={fy} value={fy}>
-                  FY {fy}
+                  FY {fy} (proj.)
                 </option>
               ))}
             </select>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_MANUAL_FY_ROW, manualFyValue, parseManualFyRow, withManualFyValue } from "./manual-fy-row";
+import { EMPTY_MANUAL_FY_ROW, manualFyValue, parseManualFyRow, withManualFyValue, withManualQ4Base } from "./manual-fy-row";
 
 describe("manual FY row", () => {
   it("sets and clears values per year", () => {
@@ -26,5 +26,13 @@ describe("manual FY row", () => {
     expect(parseManualFyRow(JSON.stringify(r))).toEqual(r);
     r = withManualFyValue(r, 2028, "hdfc-mutual-fund", null, "q4");
     expect(r).toEqual({ fiscalYear: 2028, values: { "2028": { "hdfc-mutual-fund": 589000 } } });
+  });
+
+  it("keeps the Q4 row's YoY base, defaulting to the FY projection", () => {
+    const r = withManualQ4Base(EMPTY_MANUAL_FY_ROW, "q4");
+    expect(r.q4Base).toBe("q4");
+    expect(parseManualFyRow(JSON.stringify(r))).toEqual(r);
+    expect(withManualQ4Base(r, "fy")).toEqual(EMPTY_MANUAL_FY_ROW);
+    expect(parseManualFyRow(JSON.stringify({ fiscalYear: 2028, values: {}, q4Base: "x" }))).toEqual(EMPTY_MANUAL_FY_ROW);
   });
 });

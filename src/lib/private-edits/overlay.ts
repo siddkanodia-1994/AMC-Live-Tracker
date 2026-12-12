@@ -6,7 +6,7 @@ import type { AmcAnalyticsInputs, AmcAnalyticsNumberField } from "@/lib/aum/amc-
 import type { SipQuarterValue } from "@/lib/aum/sip-quarterly-matrix";
 import type { PeOverrides, PeScenario } from "@/lib/valuation/pe-overrides";
 import { snapshotFieldFor, type EstimateKind } from "@/lib/valuation/target-year";
-import { isManualFy, withManualFyValue, type ManualFyRow } from "@/lib/aum/manual-fy-row";
+import { isManualFy, isManualQ4Base, withManualFyValue, withManualQ4Base, type ManualFyRow, type ManualQ4Base } from "@/lib/aum/manual-fy-row";
 import { isDebtRate } from "@/lib/aum/industry-amfi-series";
 
 /** Every key present is an edit (null = the visitor cleared the cell); an absent key = the owner's value. */
@@ -26,6 +26,8 @@ export interface PrivateEdits {
   manualFy?: Record<string, Record<string, number | null>>;
   /** The row above it, that year's Q4: fiscal year → slug → AUM (₹ Cr). */
   manualQ4?: Record<string, Record<string, number | null>>;
+  /** The Q4 row's YoY base (vs FY (proj.) or Q4 (proj.)). */
+  manualQ4Base?: ManualQ4Base;
   /** The manual FY row's year label (2029 = FY 2029). */
   manualFyYear?: number;
   /** The AUM Summary Industry tab's debt growth rate (fraction). */
@@ -52,6 +54,7 @@ export function parsePrivateEdits(raw: string | null): PrivateEdits {
       ...(typeof x.targetFy === "number" && Number.isInteger(x.targetFy) ? { targetFy: x.targetFy } : {}),
       ...(x.manualFy && typeof x.manualFy === "object" && !Array.isArray(x.manualFy) ? { manualFy: obj(x.manualFy) } : {}),
       ...(x.manualQ4 && typeof x.manualQ4 === "object" && !Array.isArray(x.manualQ4) ? { manualQ4: obj(x.manualQ4) } : {}),
+      ...(isManualQ4Base(x.manualQ4Base) ? { manualQ4Base: x.manualQ4Base } : {}),
       ...(isManualFy(x.manualFyYear) ? { manualFyYear: x.manualFyYear } : {}),
       ...(isDebtRate(x.industryDebtRate) ? { industryDebtRate: x.industryDebtRate } : {}),
     };
@@ -73,6 +76,7 @@ export function countPrivateEdits(e: PrivateEdits): number {
     nested(e.manualQ4 ?? {}) +
     (e.targetFy !== undefined ? 1 : 0) +
     (e.manualFyYear !== undefined ? 1 : 0) +
+    (e.manualQ4Base !== undefined ? 1 : 0) +
     (e.industryDebtRate !== undefined ? 1 : 0)
   );
 }
@@ -120,8 +124,9 @@ export function overlaySipPct<T extends { amcId: number; quarters: Record<string
 }
 
 export function overlayManualFy(row: ManualFyRow, e: PrivateEdits): ManualFyRow {
-  if (e.manualFyYear === undefined && !e.manualFy && !e.manualQ4) return row;
+  if (e.manualFyYear === undefined && !e.manualFy && !e.manualQ4 && e.manualQ4Base === undefined) return row;
   let out: ManualFyRow = { ...row, fiscalYear: e.manualFyYear ?? row.fiscalYear };
+  if (e.manualQ4Base !== undefined) out = withManualQ4Base(out, e.manualQ4Base);
   for (const [fy, bySlug] of Object.entries(e.manualFy ?? {})) {
     for (const [slug, v] of Object.entries(bySlug)) {
       if (v === null || (typeof v === "number" && Number.isFinite(v))) out = withManualFyValue(out, Number(fy), slug, v);
@@ -172,6 +177,10 @@ export function withManualQ4(e: PrivateEdits, fiscalYear: number, slug: string, 
   return { ...e, manualQ4: { ...all, [k]: { ...all[k], [slug]: value } } };
 }
 
+export function withManualQ4BaseEdit(e: PrivateEdits, base: ManualQ4Base): PrivateEdits {
+  return { ...e, manualQ4Base: base };
+}
+
 export function withManualFyYear(e: PrivateEdits, fiscalYear: number): PrivateEdits {
   return { ...e, manualFyYear: fiscalYear };
 }
@@ -200,6 +209,7 @@ export type PrivateCell =
   | { kind: "manualFy"; fiscalYear: number; slug: string }
   | { kind: "manualQ4"; fiscalYear: number; slug: string }
   | { kind: "manualFyYear" }
+  | { kind: "manualQ4Base" }
   | { kind: "industryDebtRate" };
 
 function normalise(cell: PrivateCell): PrivateCell {
@@ -227,6 +237,8 @@ export function isPrivateCell(e: PrivateEdits, cell: PrivateCell): boolean {
       return has(e.manualQ4?.[String(c.fiscalYear)], c.slug);
     case "manualFyYear":
       return e.manualFyYear !== undefined;
+    case "manualQ4Base":
+      return e.manualQ4Base !== undefined;
     case "industryDebtRate":
       return e.industryDebtRate !== undefined;
   }
@@ -287,6 +299,11 @@ export function withoutCell(e: PrivateEdits, cell: PrivateCell): PrivateEdits {
     case "manualFyYear": {
       const rest = { ...e };
       delete rest.manualFyYear;
+      return rest;
+    }
+    case "manualQ4Base": {
+      const rest = { ...e };
+      delete rest.manualQ4Base;
       return rest;
     }
     case "industryDebtRate": {
