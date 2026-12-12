@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import type { AmcAnalyticsField, AmcAnalyticsInputs } from "@/lib/aum/amc-analytics-inputs";
 import type { AmcScoreCard } from "@/lib/aum/amc-score";
 import type { PeOverrides, PeScenario } from "@/lib/valuation/pe-overrides";
-import { EMPTY_MANUAL_FY_ROW, type ManualFyRow } from "@/lib/aum/manual-fy-row";
+import { EMPTY_MANUAL_FY_ROW, type ManualFyRow, type ManualQ4Base } from "@/lib/aum/manual-fy-row";
 import {
   overlayInputs,
   overlayManualFy,
@@ -15,6 +15,7 @@ import {
   withManualFy,
   withManualFyYear,
   withManualQ4,
+  withManualQ4BaseEdit,
   withPe,
   withTargetFy,
 } from "@/lib/private-edits/overlay";
@@ -186,6 +187,15 @@ export async function saveManualQ4Value(fiscalYear: number, slug: string, value:
   const shared = await saveSharedOrPrivate(
     () => postJson(manualFyKey, { fiscalYear, slug, value, part: "q4" }),
     () => updatePrivateEdits((e) => withManualQ4(e, fiscalYear, slug, value))
+  );
+  if (shared) await globalMutate(manualFyKey);
+}
+
+/** What the Q4 row's YoY is measured against (FY (proj.) or Q4 (proj.)), for every AMC. */
+export async function saveManualQ4Base(base: ManualQ4Base): Promise<void> {
+  const shared = await saveSharedOrPrivate(
+    () => postJson(manualFyKey, { q4Base: base }),
+    () => updatePrivateEdits((e) => withManualQ4BaseEdit(e, base))
   );
   if (shared) await globalMutate(manualFyKey);
 }
