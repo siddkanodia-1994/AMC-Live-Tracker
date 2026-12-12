@@ -224,12 +224,12 @@ export function EtfOverviewStyleTable() {
       const s2 = s ? (showExit ? s.window2.exitAumCr : s.window2.avgAumCr) : null;
       const gTotal = g1 != null && g2 != null && g1 !== 0 ? (g2 - g1) / g1 : null;
       const sTotal = s1 != null && s2 != null && s1 !== 0 ? (s2 - s1) / s1 : null;
-      // Price return is always average NAV over window 2 vs average NAV over
-      // window 1, in both Exit and Average mode (user's choice).
+      // Price return on the same basis as the AUM shown: exit NAV vs exit
+      // NAV, or average NAV over window 2 vs average NAV over window 1.
       // Only when the ETF has AUM in both windows: a launch inside window 2
       // has NFO-period NAVs before it that would read as a return.
-      const gPrice = g && g1 != null && g2 != null ? (g.avgPriceOnlyPct ?? null) : null;
-      const sPrice = s && s1 != null && s2 != null ? (s.avgPriceOnlyPct ?? null) : null;
+      const gPrice = g && g1 != null && g2 != null ? ((showExit ? g.priceOnlyPct : g.avgPriceOnlyPct) ?? null) : null;
+      const sPrice = s && s1 != null && s2 != null ? ((showExit ? s.priceOnlyPct : s.avgPriceOnlyPct) ?? null) : null;
       const gFlow = schemeNetFlow(g);
       const sFlow = schemeNetFlow(s);
       const t1 = sumOrNull(g1, s1);
@@ -296,7 +296,7 @@ export function EtfOverviewStyleTable() {
   const ttFlow = sum(rows.map((r) => r.tFlow));
   const w1Label = quarterOptions.find((q) => q.key === w1QuarterKey)?.label ?? "Window 1";
   const w2Label = quarterOptions.find((q) => q.key === w2QuarterKey)?.label ?? "Window 2";
-  const priceLabel = "Avg Price QoQ";
+  const priceLabel = showExit ? "Exit Price QoQ" : "Avg Price QoQ";
   const flowLabel = `Net Flow (${w2Label})`;
   const headProps = { sortKey, sortDesc, onSort: toggleSort };
 
