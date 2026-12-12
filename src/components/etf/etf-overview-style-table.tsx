@@ -220,8 +220,10 @@ export function EtfOverviewStyleTable() {
       const sTotal = s1 != null && s2 != null && s1 !== 0 ? (s2 - s1) / s1 : null;
       // Price return on the same basis as the AUM shown: exit NAV vs exit
       // NAV, or average NAV over window 2 vs average NAV over window 1.
-      const gPrice = g ? ((showExit ? g.priceOnlyPct : g.avgPriceOnlyPct) ?? null) : null;
-      const sPrice = s ? ((showExit ? s.priceOnlyPct : s.avgPriceOnlyPct) ?? null) : null;
+      // Only when the ETF has AUM in both windows: a launch inside window 2
+      // has NFO-period NAVs before it that would read as a return.
+      const gPrice = g && g1 != null && g2 != null ? ((showExit ? g.priceOnlyPct : g.avgPriceOnlyPct) ?? null) : null;
+      const sPrice = s && s1 != null && s2 != null ? ((showExit ? s.priceOnlyPct : s.avgPriceOnlyPct) ?? null) : null;
       const gFlow = schemeNetFlow(g);
       const sFlow = schemeNetFlow(s);
       const t1 = sumOrNull(g1, s1);
