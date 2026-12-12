@@ -108,8 +108,8 @@ const GOLD_SILVER_TITLE =
 // decoration. Thin/low-opacity deliberately: with three groups now, two of
 // these run at once, and a heavier rule at every boundary starts to look
 // like a grid rather than a soft grouping cue.
-// Number cells in Geist medium: Calibri/Carlito at 400 renders faint on macOS.
-const NUMBER_FONT_CLASS = "[&_td.tabular-nums]:font-[family-name:var(--font-geist-sans)] [&_td.tabular-nums]:font-medium";
+// Number cells in IBM Plex Sans medium: Calibri/Carlito at 400 renders faint on macOS.
+const NUMBER_FONT_CLASS = "[&_td.tabular-nums]:font-[family-name:var(--font-plex-numbers)] [&_td.tabular-nums]:font-medium";
 const GROUP_DIVIDER_CLASS = "border-r-2 border-r-slate-500 dark:border-r-slate-400";
 
 const NET_FLOW_TITLE =
