@@ -1,7 +1,7 @@
-export function formatCr(valueCr: number): string {
+export function formatCr(valueCr: number, fractionDigits = 2): string {
   return `₹${valueCr.toLocaleString("en-IN", {
-    maximumFractionDigits: 2,
-    minimumFractionDigits: 2,
+    maximumFractionDigits: fractionDigits,
+    minimumFractionDigits: fractionDigits,
   })} cr`;
 }
 
@@ -31,9 +31,9 @@ export function formatShares(shares: number): string {
   return shares.toLocaleString("en-IN", { maximumFractionDigits: 0 });
 }
 
-export function formatDeltaCr(valueCr: number): string {
+export function formatDeltaCr(valueCr: number, fractionDigits = 2): string {
   const sign = valueCr > 0 ? "+" : "";
-  return `${sign}${formatCr(valueCr)}`;
+  return `${sign}${formatCr(valueCr, fractionDigits)}`;
 }
 
 export function formatReportPeriodLabel(period: string): string {

@@ -7,7 +7,11 @@ import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, Table
 import { MarketStatusBadge } from "@/components/layout/market-status-badge";
 import { useRegisterExport } from "@/components/layout/export-context";
 import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
-import { formatCr, formatDeltaCr, formatIndexLevel, formatPct, formatReportPeriodLabel, formatShortDate } from "@/lib/utils/format";
+import { formatCr as formatCr2dp, formatDeltaCr as formatDeltaCr2dp, formatIndexLevel, formatPct, formatReportPeriodLabel, formatShortDate } from "@/lib/utils/format";
+
+// Overview table shows ₹ crore figures without decimals (user request).
+const formatCr = (v: number) => formatCr2dp(v, 0);
+const formatDeltaCr = (v: number) => formatDeltaCr2dp(v, 0);
 import type { TopNOption } from "@/lib/utils/top-n";
 import type { AmcLiveAum, IndexBenchmarkRow } from "@/lib/aum/types";
 
@@ -621,7 +625,7 @@ export function AmcTable({
 
       {isBlendPending && <Skeleton className="h-96 w-full rounded-lg" />}
       <div className={`overflow-x-auto rounded-lg border bg-card ${isBlendPending ? "hidden" : ""}`}>
-        <Table className={`${showNetFlow ? "text-sm" : "text-base"} ${NUMBER_FONT_CLASS}`}>
+        <Table className={`${showNetFlow ? "text-sm" : "text-[14.5px]"} ${NUMBER_FONT_CLASS}`}>
           <TableHeader>
             <TableRow>
               <TableHead />
