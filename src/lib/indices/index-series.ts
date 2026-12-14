@@ -2,10 +2,10 @@ import { ledgerCalendarOf, type LedgerPoint } from "@/lib/aum/period-ledger";
 import { LEDGER_SPECIAL_SESSIONS } from "@/lib/aum/period-ledger-rows";
 import {
   INDEX_HISTORY_FROM,
+  SUMMARY_INDEX_DHAN_IDS,
   SUMMARY_INDEX_KEYS,
   type IndexCloseRow,
   type IndexHistoryPayload,
-  type IndexLivePayload,
   type SummaryIndexKey,
 } from "./summary-indices";
 
@@ -41,19 +41,14 @@ export function parseNiftyMacroHistory(rows: unknown): IndexHistoryPayload {
   return { lastDate, series };
 }
 
-/** Nifty Macro's /api/live-prices body → today's levels (none when it says stale). */
-export function parseNiftyMacroLive(body: unknown): IndexLivePayload {
-  const b = (body ?? {}) as Record<string, unknown>;
-  const marketOpen = b.marketOpen === true;
-  const asOf = typeof b.asOf === "string" ? b.asOf : null;
+/** DHAN LTP results (keyed "IDX_I:<securityId>") → today's level per index. */
+export function levelsFromDhanLtps(pricesBySecurityId: Map<string, number>): Partial<Record<SummaryIndexKey, number>> {
   const levels: Partial<Record<SummaryIndexKey, number>> = {};
-  if (b.stale !== true) {
-    for (const key of SUMMARY_INDEX_KEYS) {
-      const v = b[key];
-      if (typeof v === "number" && Number.isFinite(v) && v > 0) levels[key] = v;
-    }
+  for (const key of SUMMARY_INDEX_KEYS) {
+    const v = pricesBySecurityId.get(`IDX_I:${SUMMARY_INDEX_DHAN_IDS[key]}`);
+    if (typeof v === "number" && Number.isFinite(v) && v > 0) levels[key] = v;
   }
-  return { marketOpen, asOf, levels };
+  return levels;
 }
 
 /**
