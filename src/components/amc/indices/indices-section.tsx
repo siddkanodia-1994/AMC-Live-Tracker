@@ -12,7 +12,7 @@ import { SUMMARY_INDICES, type IndexHistoryPayload, type IndexLivePayload, type 
 // AMC Analytics → INDICES → Index Summary: AUM Summary's period table with
 // each index's daily closing level in place of AUM. Every FY / quarter /
 // month figure is the average of daily closes over the window (same method
-// as AUM Summary, user's choice), with today's live level from Nifty Macro
+// as AUM Summary, user's choice), with today's live level from DHAN
 // counted as the latest day during market hours. The home tab holds the four
 // broad-market indices side by side; each other index has its own tab.
 
@@ -411,7 +411,7 @@ export function IndicesSection() {
             <p className="aa-note">
               Every figure is the average daily closing level over the window (sum of daily closes ÷ trading days)
               {lastDate ? `, data to ${lastDate}` : ""}. Closes come from the Nifty Macro dashboard&apos;s daily NSE history (from 1 Apr 2022);
-              during market hours today&apos;s live level counts as the latest day until the day&apos;s close is stored. Muhurat before 2026 and DR
+              during market hours today&apos;s live level (from DHAN) counts as the latest day until the day&apos;s close is stored. Muhurat before 2026 and DR
               test sessions are left out, as in AUM Summary.
               {exitMode
                 ? " Exit is on: each financial year, quarter and month shows its close on its last trading day (today's level for the current period), and the % columns compare those closes; the week rows stay averages."

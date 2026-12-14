@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { periodExits, indexLedgerPoints, istDateOf, latestWithChange, parseNiftyMacroHistory, parseNiftyMacroLive } from "./index-series";
+import { periodExits, indexLedgerPoints, istDateOf, latestWithChange, levelsFromDhanLtps, parseNiftyMacroHistory } from "./index-series";
 
 describe("parseNiftyMacroHistory", () => {
   it("keeps each index's closes from Apr 2022 on, sorted, and the last date", () => {
@@ -26,11 +26,15 @@ describe("parseNiftyMacroHistory", () => {
   });
 });
 
-describe("parseNiftyMacroLive", () => {
-  it("reads levels, and none when stale", () => {
-    const live = parseNiftyMacroLive({ NIFTY_50: 25880.75, NIFTY_REALTY: 940, bondYield: 0.07, marketOpen: true, asOf: "2026-12-11T07:54:16.798Z" });
-    expect(live).toEqual({ marketOpen: true, asOf: "2026-12-11T07:54:16.798Z", levels: { NIFTY_50: 25880.75, NIFTY_REALTY: 940 } });
-    expect(parseNiftyMacroLive({ marketOpen: true, stale: true, asOf: "x", NIFTY_50: 1 }).levels).toEqual({});
+describe("levelsFromDhanLtps", () => {
+  it("maps IDX_I security IDs to index codes, skipping missing or bad prices", () => {
+    const prices = new Map<string, number>([
+      ["IDX_I:13", 25880.75],
+      ["IDX_I:34", 940],
+      ["IDX_I:19", 0],
+      ["NSE_EQ:13", 1],
+    ]);
+    expect(levelsFromDhanLtps(prices)).toEqual({ NIFTY_50: 25880.75, NIFTY_REALTY: 940 });
   });
 });
 

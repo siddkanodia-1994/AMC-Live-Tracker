@@ -1,6 +1,7 @@
 // AMC Analytics → INDICES: the 13 NSE indices on the Index Summary page.
-// Codes are the Nifty Macro dashboard's own keys (its data/historical.json and
-// /api/live-prices use them), so nothing here needs mapping on the way in.
+// Codes are the Nifty Macro dashboard's own keys (its data/historical.json uses
+// them), so the stored closes need no mapping on the way in. Today's live level
+// comes from this app's own DHAN feed, by each index's DHAN security ID.
 // The four broad-market indices share the home page (2×2 tables); the other
 // nine get one tab each (user's choice, 2026-12-11).
 
@@ -25,6 +26,26 @@ export type SummaryIndex = (typeof SUMMARY_INDICES)[number];
 
 export const SUMMARY_INDEX_KEYS: readonly SummaryIndexKey[] = SUMMARY_INDICES.map((i) => i.code);
 
+/**
+ * DHAN security IDs (segment IDX_I) for each index, the same IDs Nifty Macro
+ * uses for its own live feed (from DHAN's instrument master).
+ */
+export const SUMMARY_INDEX_DHAN_IDS: Record<SummaryIndexKey, string> = {
+  NIFTY_50: "13",
+  NIFTY_500: "19",
+  NIFTY_MIDCAP_150: "1",
+  NIFTY_SMALLCAP_250: "3",
+  NIFTY_MICROCAP_250: "444",
+  NIFTY_BANK: "25",
+  NIFTY_PSU_BANK: "33",
+  NIFTY_CAPITAL_MARKETS: "803",
+  NIFTY_REALTY: "34",
+  NIFTY_METAL: "31",
+  NIFTY_IT: "29",
+  NIFTY_INDIA_DEFENCE: "493",
+  NIFTY_AUTO: "14",
+};
+
 /** History starts with FY 2023 (1 Apr 2022), the same span as AUM Summary (user's choice). */
 export const INDEX_HISTORY_FROM = "2022-04-01";
 
@@ -39,8 +60,8 @@ export interface IndexHistoryPayload {
 
 export interface IndexLivePayload {
   marketOpen: boolean;
-  /** ISO time of Nifty Macro's last live refresh, or null. */
+  /** ISO time of the last live read from DHAN, or null when there is none for today. */
   asOf: string | null;
-  /** Today's level per index; absent when Nifty Macro has nothing fresh. */
+  /** Today's level per index; absent before the open, on holidays, or when DHAN fails. */
   levels: Partial<Record<SummaryIndexKey, number>>;
 }
