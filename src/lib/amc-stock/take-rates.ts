@@ -13,11 +13,14 @@ import { LISTED_AMC_TABS } from "./listed-amc-tabs";
 export const TAKE_RATE_QUARTERS = ["Q3FY26", "Q4FY26", "Q1FY27", "Q2FY27"] as const;
 export const TER_AS_OF = "Dec 2026";
 
-/** The summary's rows; the "+" extras follow the core segments. */
+/** The management table's rows; the "+" extras follow the core segments. */
 export const CORE_SEGMENTS = ["Equity", "Debt", "Liquid", "ETF", "Gold", "Silver"] as const;
+/** The TER table's rows: Equity is pure equity, hybrid has its own row, no ETF row. */
+export const TER_SEGMENTS = ["Equity", "Hybrid", "Debt", "Liquid", "Gold", "Silver"] as const;
 export const EXTRA_SEGMENTS = ["Active equity", "Passive", "Arbitrage", "Cash & arbitrage"] as const;
 export type CoreSegment = (typeof CORE_SEGMENTS)[number];
 export type ExtraSegment = (typeof EXTRA_SEGMENTS)[number];
+export type TerSegment = (typeof TER_SEGMENTS)[number];
 export type Segment = CoreSegment | ExtraSegment;
 
 /** One value per quarter, oldest first: "58", a range "62-63", or null (not disclosed). */
@@ -129,69 +132,85 @@ export const TAKE_RATES: AmcTakeRates[] = [
 ];
 
 // ── TER ex-GST: what the funds themselves charge ───────────────────────────
-// Equity / Debt / Liquid: AUM-weighted direct-plan TER of each AMC's largest
-// funds in the category, ÷ 1.18 to take GST out. Gold / Silver: the ETF's
-// base TER (SEBI 2026 rules: published without GST). Direct plans carry no
+// Equity / Hybrid: AMFI's TER disclosure (Nov 2026), direct-plan base
+// expense ratio (BER: the AMC's fee, before GST and trading costs), weighted
+// by AMFI scheme AAUM (Jul–Sep 2026) over each AMC's largest funds up to ~80%
+// of the category's AAUM. Equity is active equity only (SEBI "Equity
+// Scheme" categories: no hybrid, index funds or ETFs); Hybrid is every SEBI
+// hybrid category, arbitrage included. aumCr is the whole category's AAUM,
+// used to blend the two for the equity take-rate check.
+// Debt / Liquid: AUM-weighted direct-plan TER of each AMC's largest funds in
+// the category, ÷ 1.18 to take GST out. Gold / Silver: the ETF's base TER
+// (SEBI 2026 rules: published without GST). Direct plans carry no
 // distributor commission, so this is close to the AMC's fee ceiling.
 
-export type TerCell = { bps: number; basis: string };
+export type TerCell = { bps: number; basis: string; aumCr?: number };
 
-export const TER_EX_GST: Record<string, Partial<Record<CoreSegment, TerCell>>> = {
+export const TER_EX_GST: Record<string, Partial<Record<TerSegment, TerCell>>> = {
   "hdfc-mutual-fund": {
-    Equity: { bps: 69, basis: "AUM-weighted direct TER 0.82% across 10 largest equity + hybrid funds (₹5,08,817 Cr)" },
+    Equity: { bps: 63, aumCr: 448687, basis: "AUM-weighted direct BER 0.63% across the 7 largest active equity funds (₹3,75,480 Cr, 84% of ₹4,48,687 Cr equity AAUM)" },
+    Hybrid: { bps: 62, aumCr: 169048, basis: "AUM-weighted direct BER 0.62% across 3 hybrid funds: Balanced Advantage, Arbitrage, Aggressive Hybrid (₹1,54,165 Cr, 91% of ₹1,69,048 Cr hybrid AAUM)" },
     Debt: { bps: 27, basis: "AUM-weighted direct TER 0.32% across corporate bond, short duration, money market, banking & PSU (₹77,331 Cr)" },
     Liquid: { bps: 16, basis: "AUM-weighted direct TER 0.19% across liquid + overnight (₹86,221 Cr)" },
     Gold: { bps: 59, basis: "HDFC Gold ETF base TER 0.59%" },
     Silver: { bps: 42, basis: "HDFC Silver ETF base TER 0.42%" },
   },
   "icici-prudential-mutual-fund": {
-    Equity: { bps: 87, basis: "AUM-weighted direct TER 1.03% across 9 largest equity + hybrid funds (₹3,54,577 Cr)" },
+    Equity: { bps: 73, aumCr: 425059, basis: "AUM-weighted direct BER 0.73% across the 13 largest active equity funds (₹3,44,393 Cr, 81% of ₹4,25,059 Cr equity AAUM)" },
+    Hybrid: { bps: 61.5, aumCr: 266955, basis: "AUM-weighted direct BER 0.61% across 4 hybrid funds: Multi Asset, Balanced Advantage, Aggressive Hybrid, Arbitrage (₹2,47,546 Cr, 93% of ₹2,66,955 Cr hybrid AAUM)" },
     Debt: { bps: 28, basis: "AUM-weighted direct TER 0.33% across corporate bond, short duration, money market, banking & PSU (₹89,110 Cr)" },
     Liquid: { bps: 15.5, basis: "AUM-weighted direct TER 0.18% across liquid + overnight (₹78,729 Cr)" },
     Gold: { bps: 50, basis: "ICICI Pru Gold ETF base TER 0.50%" },
     Silver: { bps: 34, basis: "ICICI Pru Silver ETF base TER 0.34%" },
   },
   "sbi-mutual-fund": {
-    Equity: { bps: 73, basis: "AUM-weighted direct TER 0.87% across 9 largest equity + hybrid funds (₹3,70,073 Cr)" },
+    Equity: { bps: 66, aumCr: 420637, basis: "AUM-weighted direct BER 0.66% across the 9 largest active equity funds (₹3,38,605 Cr, 80% of ₹4,20,637 Cr equity AAUM)" },
+    Hybrid: { bps: 52, aumCr: 213318, basis: "AUM-weighted direct BER 0.52% across 3 hybrid funds: Aggressive Hybrid, Arbitrage, Balanced Advantage (₹1,76,364 Cr, 83% of ₹2,13,318 Cr hybrid AAUM)" },
     Debt: { bps: 28, basis: "AUM-weighted direct TER 0.33% across corporate bond, short duration, money market, banking & PSU (₹66,812 Cr)" },
     Liquid: { bps: 15, basis: "AUM-weighted direct TER 0.18% across liquid + overnight (₹1,16,466 Cr)" },
     Gold: { bps: 65, basis: "SBI Gold ETF TER 0.65% (source may include GST)" },
     Silver: { bps: 35, basis: "SBI Silver ETF base TER 0.35%" },
   },
   "nippon-india-mutual-fund": {
-    Equity: { bps: 69, basis: "AUM-weighted direct TER 0.81% across 8 largest equity + hybrid funds (₹2,87,319 Cr)" },
+    Equity: { bps: 56.5, aumCr: 324726, basis: "AUM-weighted direct BER 0.57% across the 6 largest active equity funds (₹2,65,590 Cr, 82% of ₹3,24,726 Cr equity AAUM)" },
+    Hybrid: { bps: 36.5, aumCr: 50269, basis: "AUM-weighted direct BER 0.37% across 3 hybrid funds: Multi Asset, Arbitrage, Balanced Advantage (₹44,467 Cr, 88% of ₹50,269 Cr hybrid AAUM)" },
     Debt: { bps: 25, basis: "AUM-weighted direct TER 0.30% across corporate bond, short duration, money market, banking & PSU (₹41,053 Cr)" },
     Liquid: { bps: 16, basis: "AUM-weighted direct TER 0.19% across liquid + overnight (₹51,296 Cr)" },
     Gold: { bps: 69, basis: "Nippon India ETF Gold BeES base TER 0.69%" },
     Silver: { bps: 49, basis: "Nippon India Silver ETF base TER 0.49% (≈0.58–0.60% with GST)" },
   },
   "aditya-birla-sun-life-mutual-fund": {
-    Equity: { bps: 82, basis: "AUM-weighted direct TER 0.97% across 7 largest equity + hybrid funds (₹1,02,512 Cr)" },
+    Equity: { bps: 76, aumCr: 150094, basis: "AUM-weighted direct BER 0.76% across the 11 largest active equity funds (₹1,24,903 Cr, 83% of ₹1,50,094 Cr equity AAUM)" },
+    Hybrid: { bps: 38, aumCr: 54142, basis: "AUM-weighted direct BER 0.38% across 3 hybrid funds: Arbitrage, Balanced Advantage, Multi Asset (₹44,376 Cr, 82% of ₹54,142 Cr hybrid AAUM)" },
     Debt: { bps: 25, basis: "AUM-weighted direct TER 0.30% across corporate bond, short duration, money market, banking & PSU (₹67,107 Cr)" },
     Liquid: { bps: 16, basis: "AUM-weighted direct TER 0.19% across liquid + overnight (₹85,490 Cr)" },
     Gold: { bps: 37, basis: "ABSL Gold ETF base TER 0.37%" },
     Silver: { bps: 30, basis: "ABSL Silver ETF base TER 0.30%" },
   },
   "uti-mutual-fund": {
-    Equity: { bps: 100.5, basis: "AUM-weighted direct TER 1.19% across 7 largest equity + hybrid funds (₹66,194 Cr, a thin sample)" },
+    Equity: { bps: 91, aumCr: 96241, basis: "AUM-weighted direct BER 0.91% across the 8 largest active equity funds (₹77,458 Cr, 80% of ₹96,241 Cr equity AAUM)" },
+    Hybrid: { bps: 62.5, aumCr: 35548, basis: "AUM-weighted direct BER 0.62% across 4 hybrid funds: Arbitrage, Multi Asset, Aggressive Hybrid, ULIP (₹30,007 Cr, 84% of ₹35,548 Cr hybrid AAUM)" },
     Debt: { bps: 19, basis: "AUM-weighted direct TER 0.22% across corporate bond, short duration, money market, banking & PSU (₹24,511 Cr)" },
     Liquid: { bps: 11.5, basis: "AUM-weighted direct TER 0.14% across liquid + overnight (₹40,959 Cr)" },
     Gold: { bps: 44, basis: "UTI Gold ETF base TER 0.44%" },
     Silver: { bps: 50, basis: "UTI Silver ETF base TER 0.50%" },
   },
   "canara-robeco-mutual-fund": {
-    Equity: { bps: 59, basis: "AUM-weighted direct TER 0.70% across 8 largest equity + hybrid funds (₹99,292 Cr)" },
+    Equity: { bps: 49.5, aumCr: 99458, basis: "AUM-weighted direct BER 0.50% across the 6 largest active equity funds (₹84,972 Cr, 85% of ₹99,458 Cr equity AAUM)" },
+    Hybrid: { bps: 54, aumCr: 14594, basis: "AUM-weighted direct BER 0.54% across 2 hybrid funds: Aggressive Hybrid, Multi Asset (₹12,651 Cr, 87% of ₹14,594 Cr hybrid AAUM)" },
     Debt: { bps: 31, basis: "Canara Robeco Short Duration direct TER 0.37% (one small fund, indicative)" },
     Liquid: { bps: 6, basis: "Canara Robeco Liquid direct TER 0.07% (₹6,652 Cr)" },
   },
   "motilal-oswal-mutual-fund": {
-    Equity: { bps: 81, basis: "AUM-weighted direct TER 0.96% across 5 largest equity funds (₹70,994 Cr)" },
+    Equity: { bps: 64, aumCr: 103523, basis: "AUM-weighted direct BER 0.64% across the 5 largest active equity funds (₹86,765 Cr, 84% of ₹1,03,523 Cr equity AAUM)" },
+    Hybrid: { bps: 9, aumCr: 4050, basis: "AUM-weighted direct BER 0.09% across 1 hybrid fund: Arbitrage (₹3,319 Cr, 82% of ₹4,050 Cr hybrid AAUM)" },
     Gold: { bps: 50, basis: "Motilal Oswal Gold ETF base TER 0.50%" },
     Silver: { bps: 50, basis: "Motilal Oswal Silver ETF base TER 0.50%" },
   },
 };
 
-export const TER_SOURCES = "Sharpely category pages (direct plans), Value Research, Groww, Goldenpi";
+export const TER_SOURCES =
+  "AMFI TER disclosure and scheme-wise AAUM (equity, hybrid); Sharpely category pages, Value Research, Groww, Goldenpi (debt, liquid, gold, silver)";
 
 // ── Maths ──────────────────────────────────────────────────────────────────
 
@@ -230,10 +249,12 @@ export function formatBps(v: number): string {
 
 export type TerVerdict = { gap: number; flag: boolean; text: string };
 
-// Equity: the fund TER also pays scheme costs, and the AMC's equity book
-// holds cheaper index / arbitrage money, so the take rate normally sits
-// ~11–20 bps under it. Elsewhere the two should be close.
-const EQUITY_FLAG_GAP = 22;
+// Equity: checked against the equity + hybrid blend of base expense ratios
+// (terForCheck). The AMC's book also holds cheaper index / ETF money and
+// regular plans pay part of the fee away as commission, so the stated take
+// rate normally sits 0–12 bps under the blend. Elsewhere the two should be close.
+const EQUITY_FLAG_GAP = 12;
+const EQUITY_FLAG_ABOVE = 3;
 const OTHER_FLAG_GAP = 15;
 
 /** How a stated take rate compares with the funds' TER ex-GST. Null when either is missing or the figure is a combined one. */
@@ -241,13 +262,13 @@ export function terVerdict(segment: Segment, stated: number, ter: TerCell | unde
   if (!ter || combined) return null;
   const gap = Math.round((ter.bps - stated) * 10) / 10;
   if (segment === "Equity") {
-    const flag = gap > EQUITY_FLAG_GAP || gap < 0;
+    const flag = gap > EQUITY_FLAG_GAP || gap < -EQUITY_FLAG_ABOVE;
     return {
       gap,
       flag,
       text: flag
-        ? `Stated is ${formatBps(Math.abs(gap))} bps ${gap < 0 ? "above" : "below"} the fund TER, outside the usual 11–20 bps. Review.`
-        : `Stated is ${formatBps(gap)} bps below the fund TER (scheme costs, passive mix). Consistent.`,
+        ? `Stated is ${formatBps(Math.abs(gap))} bps ${gap < 0 ? "above" : "below"} the fund TER, outside the usual 0–12 bps below. Review.`
+        : `Stated is ${formatBps(Math.abs(gap))} bps ${gap < 0 ? "above" : "below"} the fund TER (passive mix, commission on regular plans). Consistent.`,
     };
   }
   const flag = Math.abs(gap) > OTHER_FLAG_GAP;
@@ -258,6 +279,31 @@ export function terVerdict(segment: Segment, stated: number, ter: TerCell | unde
       ? `Stated is ${formatBps(Math.abs(gap))} bps ${gap < 0 ? "above" : "below"} the fund TER. Review.`
       : `Within ${formatBps(Math.abs(gap))} bps of the fund TER. Consistent.`,
   };
+}
+
+/**
+ * The TER a stated take rate is checked against. Managements quote equity
+ * including hybrid, so the Equity check uses an AUM-weighted blend of the
+ * pure Equity and Hybrid TER rows. No TER exists for the ETF row.
+ */
+export function terForCheck(slug: string, seg: CoreSegment): TerCell | undefined {
+  const cells = TER_EX_GST[slug];
+  if (!cells || seg === "ETF") return undefined;
+  if (seg !== "Equity") return cells[seg];
+  const eq = cells.Equity;
+  const hy = cells.Hybrid;
+  if (!eq || !hy || !eq.aumCr || !hy.aumCr) return eq;
+  const bps = Math.round(((eq.bps * eq.aumCr + hy.bps * hy.aumCr) / (eq.aumCr + hy.aumCr)) * 2) / 2;
+  return {
+    bps,
+    aumCr: eq.aumCr + hy.aumCr,
+    basis: `equity + hybrid blend, weighted by AUM (pure equity ${formatBps(eq.bps)} bps on ${formatCr(eq.aumCr)}, hybrid ${formatBps(hy.bps)} bps on ${formatCr(hy.aumCr)}), as the stated equity figure includes hybrid`,
+  };
+}
+
+/** 508817 → "₹5,08,817 Cr". */
+export function formatCr(v: number): string {
+  return `₹${Math.round(v).toLocaleString("en-IN")} Cr`;
 }
 
 /** The 8 AMCs in the dashboard's tab order. */
