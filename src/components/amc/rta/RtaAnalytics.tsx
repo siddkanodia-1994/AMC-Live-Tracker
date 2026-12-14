@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 029e69e (components/RtaAnalytics.tsx). Changes, all marked
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 08f8f47, updated to 8b9ac95 (components/RtaAnalytics.tsx). Changes, all marked
 // "port:": imports point at src/lib/rta; Saves post to /api/rta/*; the shell takes AMC Analytics' group
 // row (AUM | SCORE | RTA), font variables and a reload callback (in place of router.refresh()). In every
 // ported .tsx, a JSX text line's leading space after an element is written {" "} (Next 16 drops it otherwise).
@@ -141,7 +141,7 @@ const NAV: { key: Section; label: string; icon: React.ReactNode; grey?: boolean 
 const TITLES: Record<Section, string> = {
   summary: "AUM Summary",
   sip: "Industry SIP",
-  amcaum: "AMC-wise Equity AUM",
+  amcaum: "AMC-wise AUM",
   predictor: "AUM Predictor",
   share: "Market Share",
   yields: "Yields",
@@ -433,7 +433,7 @@ export default function RtaAnalytics({
             )}
 
             {section === "sip" && <IndustrySip flows={flows} ds={ds} all={allFit} ma={s.ma} aumOnly={s.aumOnly} basisUnit={fitUnit} />}
-            {section === "amcaum" && <AmcAum hist={amcHist} company={company} series={amcSeries} />}
+            {section === "amcaum" && <AmcAum hist={amcHist} company={company} series={amcSeries} aum={ds.aum} />}
             {section === "summary" && <AumSummary aum={ds.aum} asOf={ds.asOf} debtRate={ds.debtRate} isLive={isLive} />}
             {section === "ratio" && fit && <Ratio fit={fit} s={s} ticker={ds.company.ticker} basisUnit={fitUnit} priceNote={priceNote} />}
             {section === "regression" && fit && <Regression fit={fit} s={s} ticker={ds.company.ticker} modelledN={modelledN} priceNote={priceNote} />}

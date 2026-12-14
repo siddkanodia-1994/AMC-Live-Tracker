@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 9361553 (components/sections/AumLedger.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ 8b9ac95 (components/sections/AumLedger.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
 // Equity AUM ledger: the AMC tracker's per-AMC table (daily-average equity AUM by fiscal year, quarter, month
 // and trailing days, with YoY / QoQ / MoM / WoW and a projected Q4) built for the industry, CAMS and KFintech.
 //
@@ -217,7 +217,7 @@ function Bar({ cols }: { cols: [string, string, string, string] }) {
   );
 }
 
-function Ledger({ s, project }: { s: LedgerSeries; project: boolean }) {
+function Ledger({ s, project, kind }: { s: LedgerSeries; project: boolean; kind: "equity" | "total" }) {
   const b = useMemo(() => build(s, project), [s, project]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (id: string) => setOpen((o) => {
@@ -226,7 +226,7 @@ function Ledger({ s, project }: { s: LedgerSeries; project: boolean }) {
     else n.add(id);
     return n;
   });
-  const lsKey = `aumLedger.fy${b.curFy + 1}.${s.key}`;
+  const lsKey = `aumLedger.fy${b.curFy + 1}.${s.key}${kind === "total" ? ".tot" : ""}`;
   const [target, setTarget] = useState<string>("");
   useEffect(() => {
     setTarget(typeof window !== "undefined" ? localStorage.getItem(lsKey) ?? "" : "");
@@ -237,7 +237,7 @@ function Ledger({ s, project }: { s: LedgerSeries; project: boolean }) {
   return (
     <div style={S.wrap}>
       <div style={S.head(s.color)}>
-        <b style={{ fontSize: 13, letterSpacing: 0.4, textTransform: "uppercase" }}>{s.title} equity AUM</b>
+        <b style={{ fontSize: 13, letterSpacing: 0.4, textTransform: "uppercase" }}>{s.title} {kind} AUM</b>
         <span style={{ fontSize: 12, opacity: 0.85 }}>₹ Cr · daily avg · to {b.last.d}</span>
       </div>
       <table style={{ width: "100%", borderCollapse: "collapse", tableLayout: "fixed" }}>
@@ -280,16 +280,17 @@ function Ledger({ s, project }: { s: LedgerSeries; project: boolean }) {
   );
 }
 
-export default function AumLedger({ series }: { series: LedgerSeries[] }) {
+export default function AumLedger({ series, kind = "equity", source }: { series: LedgerSeries[]; kind?: "equity" | "total"; source?: string }) {
+  const Kind = kind === "total" ? "Total" : "Equity";
   const [project, setProject] = useState(true);
   const ok = series.filter((s) => s.rows.length > 10);
   if (!ok.length) return null;
   const last = ok[0].rows[ok[0].rows.length - 1].d;
   const nextQ = fq(last) < 4 ? `Q4 FY ${fy(last)}` : null;
   return (
-    <section className="pl-panel" aria-label="Equity AUM ledger">
+    <section className="pl-panel" aria-label={`${Kind} AUM ledger`}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Equity AUM ledger · industry and by RTA · daily averages</p>
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{Kind} AUM ledger · industry and by RTA · daily averages</p>
         {nextQ ? (
           <label style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
             <input type="checkbox" checked={project} onChange={(e) => setProject(e.target.checked)} /> Project {nextQ}
@@ -298,11 +299,11 @@ export default function AumLedger({ series }: { series: LedgerSeries[] }) {
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 12 }}>
         {ok.map((s) => (
-          <Ledger key={s.key} s={s} project={project} />
+          <Ledger key={s.key} s={s} project={project} kind={kind} />
         ))}
       </div>
       <p style={{ fontSize: 11, color: "#777", marginTop: 8 }}>
-        Each figure is the average of the daily equity AUM over the period (AMC Live AUM Tracker; KFintech = industry − CAMS). Projection: the latest day&apos;s AUM held flat for the remaining trading days of the
+        Each figure is the average of the daily {kind} AUM over the period ({source ?? "AMC Live AUM Tracker; KFintech = industry − CAMS"}). Projection: the latest day&apos;s AUM held flat for the remaining trading days of the
         fiscal year (weekdays less 25 Dec and 26 Jan); the projected FY averages the actual days with those. vs Proj. = projected next quarter ÷ that quarter − 1; vs 45D = last 5 days ÷ last 45 days − 1;
         Avg 6M row&apos;s % = this month ÷ the 125-day average − 1. Click ▾ to drill into quarters, months and days. The FY target is saved in this browser only.
       </p>
