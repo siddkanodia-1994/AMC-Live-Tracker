@@ -195,7 +195,7 @@ export function TakeRateSection({ slug }: { slug: string }) {
       <section className="pl-panel" aria-label="TER ex-GST">
         <div className="pl-band tr-band-ter">
           TER ex-GST · from actual funds{" "}
-          <span className="pl-band-unit">bps · direct plans, AUM-weighted largest funds · equity excludes hybrid · gold/silver = ETF base TER · {TER_AS_OF}</span>
+          <span className="pl-band-unit">bps · direct-plan base expense ratio, AUM-weighted across all funds · equity excludes hybrid · gold/silver = ETF · {TER_AS_OF}</span>
         </div>
         <div className="tr-scroll">
           <table className="tr-t">
@@ -217,7 +217,8 @@ export function TakeRateSection({ slug }: { slug: string }) {
         </div>
         <p className="tr-note">
           Sources: {TER_SOURCES}. Direct plans carry no distributor commission, so this is close to the AMC&apos;s fee ceiling.
-          Equity is active equity only (no hybrid, index funds or ETFs); Hybrid is every SEBI hybrid category, arbitrage included.
+          Equity is active equity only (no hybrid, index funds or ETFs); Hybrid is every SEBI hybrid category, arbitrage included;
+          Debt is every debt category except liquid and overnight, which make up Liquid.
           Managements quote equity including hybrid, so the equity check above uses the AUM-weighted blend of the two rows, which
           usually sits 0–12 bps above the stated take rate.
         </p>
