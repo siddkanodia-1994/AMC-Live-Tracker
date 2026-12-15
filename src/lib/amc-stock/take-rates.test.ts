@@ -78,9 +78,9 @@ describe("TER table rows", () => {
 
 describe("terForCheck", () => {
   it("checks stated equity against the AUM-weighted equity + hybrid blend", () => {
-    // HDFC: 63 bps on ₹4,48,687 Cr equity, 62 bps on ₹1,69,048 Cr hybrid.
+    // HDFC: 66 bps on ₹4,48,687 Cr equity, 64 bps on ₹1,69,048 Cr hybrid.
     const blend = terForCheck("hdfc-mutual-fund", "Equity");
-    expect(blend?.bps).toBe(62.5);
+    expect(blend?.bps).toBe(65.5);
     expect(blend?.basis).toContain("blend");
   });
   it("passes other rows through and has no TER for ETF", () => {

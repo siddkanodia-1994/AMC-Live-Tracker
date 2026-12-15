@@ -11,7 +11,7 @@
 import { LISTED_AMC_TABS } from "./listed-amc-tabs";
 
 export const TAKE_RATE_QUARTERS = ["Q3FY26", "Q4FY26", "Q1FY27", "Q2FY27"] as const;
-export const TER_AS_OF = "Dec 2026";
+export const TER_AS_OF = "Nov 2026";
 
 /** The management table's rows; the "+" extras follow the core segments. */
 export const CORE_SEGMENTS = ["Equity", "Debt", "Liquid", "ETF", "Gold", "Silver"] as const;
@@ -132,85 +132,86 @@ export const TAKE_RATES: AmcTakeRates[] = [
 ];
 
 // ── TER ex-GST: what the funds themselves charge ───────────────────────────
-// Equity / Hybrid: AMFI's TER disclosure (Nov 2026), direct-plan base
-// expense ratio (BER: the AMC's fee, before GST and trading costs), weighted
-// by AMFI scheme AAUM (Jul–Sep 2026) over each AMC's largest funds up to ~80%
-// of the category's AAUM. Equity is active equity only (SEBI "Equity
-// Scheme" categories: no hybrid, index funds or ETFs); Hybrid is every SEBI
-// hybrid category, arbitrage included. aumCr is the whole category's AAUM,
-// used to blend the two for the equity take-rate check.
-// Debt / Liquid: AUM-weighted direct-plan TER of each AMC's largest funds in
-// the category, ÷ 1.18 to take GST out. Gold / Silver: the ETF's base TER
-// (SEBI 2026 rules: published without GST). Direct plans carry no
-// distributor commission, so this is close to the AMC's fee ceiling.
+// Every row: AMFI's TER disclosure (Nov 2026), base expense ratio (BER: the
+// AMC's fee, before GST, statutory levies and trading costs), direct plan
+// (ETFs have one plan only). Equity / Hybrid / Debt / Liquid are weighted by
+// AMFI scheme-wise AAUM (Jul–Sep 2026) across every open-ended scheme in the
+// bucket. Equity is active equity only (SEBI "Equity Scheme" categories: no
+// hybrid, index funds or ETFs); Hybrid is every SEBI hybrid category,
+// arbitrage included; Debt is every debt category except liquid and
+// overnight (no FMPs or debt ETFs); Liquid is liquid + overnight. Gold /
+// Silver: the AMC's gold / silver ETF. aumCr is the category's AAUM, used to
+// blend Equity and Hybrid for the equity take-rate check. Direct plans carry
+// no distributor commission, so this is close to the AMC's fee ceiling.
 
 export type TerCell = { bps: number; basis: string; aumCr?: number };
 
 export const TER_EX_GST: Record<string, Partial<Record<TerSegment, TerCell>>> = {
   "hdfc-mutual-fund": {
-    Equity: { bps: 63, aumCr: 448687, basis: "AUM-weighted direct BER 0.63% across the 7 largest active equity funds (₹3,75,480 Cr, 84% of ₹4,48,687 Cr equity AAUM)" },
-    Hybrid: { bps: 62, aumCr: 169048, basis: "AUM-weighted direct BER 0.62% across 3 hybrid funds: Balanced Advantage, Arbitrage, Aggressive Hybrid (₹1,54,165 Cr, 91% of ₹1,69,048 Cr hybrid AAUM)" },
-    Debt: { bps: 27, basis: "AUM-weighted direct TER 0.32% across corporate bond, short duration, money market, banking & PSU (₹77,331 Cr)" },
-    Liquid: { bps: 16, basis: "AUM-weighted direct TER 0.19% across liquid + overnight (₹86,221 Cr)" },
-    Gold: { bps: 59, basis: "HDFC Gold ETF base TER 0.59%" },
-    Silver: { bps: 42, basis: "HDFC Silver ETF base TER 0.42%" },
+    Equity: { bps: 66, aumCr: 448687, basis: "AUM-weighted direct BER 0.660% across all 22 active equity funds (₹4,48,687 Cr AAUM)" },
+    Hybrid: { bps: 64, aumCr: 169048, basis: "AUM-weighted direct BER 0.639% across all 6 hybrid funds (₹1,69,048 Cr AAUM)" },
+    Debt: { bps: 33, basis: "AUM-weighted direct BER 0.330% across all 13 debt (ex liquid/overnight) funds (₹1,49,897 Cr AAUM)" },
+    Liquid: { bps: 15.5, basis: "AUM-weighted direct BER 0.157% across both liquid + overnight funds (₹86,005 Cr AAUM)" },
+    Gold: { bps: 50, basis: "HDFC Gold ETF BER 0.50%" },
+    Silver: { bps: 42, basis: "HDFC Silver ETF BER 0.42%" },
   },
   "icici-prudential-mutual-fund": {
-    Equity: { bps: 73, aumCr: 425059, basis: "AUM-weighted direct BER 0.73% across the 13 largest active equity funds (₹3,44,393 Cr, 81% of ₹4,25,059 Cr equity AAUM)" },
-    Hybrid: { bps: 61.5, aumCr: 266955, basis: "AUM-weighted direct BER 0.61% across 4 hybrid funds: Multi Asset, Balanced Advantage, Aggressive Hybrid, Arbitrage (₹2,47,546 Cr, 93% of ₹2,66,955 Cr hybrid AAUM)" },
-    Debt: { bps: 28, basis: "AUM-weighted direct TER 0.33% across corporate bond, short duration, money market, banking & PSU (₹89,110 Cr)" },
-    Liquid: { bps: 15.5, basis: "AUM-weighted direct TER 0.18% across liquid + overnight (₹78,729 Cr)" },
-    Gold: { bps: 50, basis: "ICICI Pru Gold ETF base TER 0.50%" },
-    Silver: { bps: 34, basis: "ICICI Pru Silver ETF base TER 0.34%" },
+    Equity: { bps: 74.5, aumCr: 425059, basis: "AUM-weighted direct BER 0.746% across all 35 active equity funds (₹4,25,059 Cr AAUM)" },
+    Hybrid: { bps: 60.5, aumCr: 266955, basis: "AUM-weighted direct BER 0.607% across all 7 hybrid funds (₹2,66,955 Cr AAUM)" },
+    Debt: { bps: 35, basis: "AUM-weighted direct BER 0.350% across all 14 debt (ex liquid/overnight) funds (₹1,76,711 Cr AAUM)" },
+    Liquid: { bps: 15, basis: "AUM-weighted direct BER 0.152% across both liquid + overnight funds (₹79,786 Cr AAUM)" },
+    Gold: { bps: 42, basis: "ICICI Pru Gold ETF BER 0.42%" },
+    Silver: { bps: 34, basis: "ICICI Pru Silver ETF BER 0.34%" },
   },
   "sbi-mutual-fund": {
-    Equity: { bps: 66, aumCr: 420637, basis: "AUM-weighted direct BER 0.66% across the 9 largest active equity funds (₹3,38,605 Cr, 80% of ₹4,20,637 Cr equity AAUM)" },
-    Hybrid: { bps: 52, aumCr: 213318, basis: "AUM-weighted direct BER 0.52% across 3 hybrid funds: Aggressive Hybrid, Arbitrage, Balanced Advantage (₹1,76,364 Cr, 83% of ₹2,13,318 Cr hybrid AAUM)" },
-    Debt: { bps: 28, basis: "AUM-weighted direct TER 0.33% across corporate bond, short duration, money market, banking & PSU (₹66,812 Cr)" },
-    Liquid: { bps: 15, basis: "AUM-weighted direct TER 0.18% across liquid + overnight (₹1,16,466 Cr)" },
-    Gold: { bps: 65, basis: "SBI Gold ETF TER 0.65% (source may include GST)" },
-    Silver: { bps: 35, basis: "SBI Silver ETF base TER 0.35%" },
+    Equity: { bps: 68.5, aumCr: 420637, basis: "AUM-weighted direct BER 0.683% across all 25 active equity funds (₹4,20,637 Cr AAUM)" },
+    Hybrid: { bps: 54, aumCr: 213318, basis: "AUM-weighted direct BER 0.539% across all 7 hybrid funds (₹2,13,318 Cr AAUM)" },
+    Debt: { bps: 34, basis: "AUM-weighted direct BER 0.338% across all 14 debt (ex liquid/overnight) funds (₹1,22,093 Cr AAUM)" },
+    Liquid: { bps: 14.5, basis: "AUM-weighted direct BER 0.147% across both liquid + overnight funds (₹1,20,183 Cr AAUM)" },
+    Gold: { bps: 55, basis: "SBI Gold ETF BER 0.55%" },
+    Silver: { bps: 35, basis: "SBI Silver ETF BER 0.35%" },
   },
   "nippon-india-mutual-fund": {
-    Equity: { bps: 56.5, aumCr: 324726, basis: "AUM-weighted direct BER 0.57% across the 6 largest active equity funds (₹2,65,590 Cr, 82% of ₹3,24,726 Cr equity AAUM)" },
-    Hybrid: { bps: 36.5, aumCr: 50269, basis: "AUM-weighted direct BER 0.37% across 3 hybrid funds: Multi Asset, Arbitrage, Balanced Advantage (₹44,467 Cr, 88% of ₹50,269 Cr hybrid AAUM)" },
-    Debt: { bps: 25, basis: "AUM-weighted direct TER 0.30% across corporate bond, short duration, money market, banking & PSU (₹41,053 Cr)" },
-    Liquid: { bps: 16, basis: "AUM-weighted direct TER 0.19% across liquid + overnight (₹51,296 Cr)" },
-    Gold: { bps: 69, basis: "Nippon India ETF Gold BeES base TER 0.69%" },
-    Silver: { bps: 49, basis: "Nippon India Silver ETF base TER 0.49% (≈0.58–0.60% with GST)" },
+    Equity: { bps: 61.5, aumCr: 324726, basis: "AUM-weighted direct BER 0.616% across all 20 active equity funds (₹3,24,726 Cr AAUM)" },
+    Hybrid: { bps: 42, aumCr: 50269, basis: "AUM-weighted direct BER 0.419% across all 6 hybrid funds (₹50,269 Cr AAUM)" },
+    Debt: { bps: 28, basis: "AUM-weighted direct BER 0.281% across all 13 debt (ex liquid/overnight) funds (₹85,153 Cr AAUM)" },
+    Liquid: { bps: 15.5, basis: "AUM-weighted direct BER 0.153% across both liquid + overnight funds (₹52,960 Cr AAUM)" },
+    Gold: { bps: 69, basis: "Nippon India ETF Gold BeES BER 0.69%" },
+    Silver: { bps: 49, basis: "Nippon India Silver ETF BER 0.49%" },
   },
   "aditya-birla-sun-life-mutual-fund": {
-    Equity: { bps: 76, aumCr: 150094, basis: "AUM-weighted direct BER 0.76% across the 11 largest active equity funds (₹1,24,903 Cr, 83% of ₹1,50,094 Cr equity AAUM)" },
-    Hybrid: { bps: 38, aumCr: 54142, basis: "AUM-weighted direct BER 0.38% across 3 hybrid funds: Arbitrage, Balanced Advantage, Multi Asset (₹44,376 Cr, 82% of ₹54,142 Cr hybrid AAUM)" },
-    Debt: { bps: 25, basis: "AUM-weighted direct TER 0.30% across corporate bond, short duration, money market, banking & PSU (₹67,107 Cr)" },
-    Liquid: { bps: 16, basis: "AUM-weighted direct TER 0.19% across liquid + overnight (₹85,490 Cr)" },
-    Gold: { bps: 37, basis: "ABSL Gold ETF base TER 0.37%" },
-    Silver: { bps: 30, basis: "ABSL Silver ETF base TER 0.30%" },
+    Equity: { bps: 78.5, aumCr: 150094, basis: "AUM-weighted direct BER 0.785% across all 25 active equity funds (₹1,50,094 Cr AAUM)" },
+    Hybrid: { bps: 46, aumCr: 54142, basis: "AUM-weighted direct BER 0.462% across all 6 hybrid funds (₹54,142 Cr AAUM)" },
+    Debt: { bps: 28.5, basis: "AUM-weighted direct BER 0.286% across all 13 debt (ex liquid/overnight) funds (₹1,18,319 Cr AAUM)" },
+    Liquid: { bps: 16, basis: "AUM-weighted direct BER 0.161% across both liquid + overnight funds (₹82,104 Cr AAUM)" },
+    Gold: { bps: 37, basis: "ABSL Gold ETF BER 0.37%" },
+    Silver: { bps: 30, basis: "ABSL Silver ETF BER 0.30%" },
   },
   "uti-mutual-fund": {
-    Equity: { bps: 91, aumCr: 96241, basis: "AUM-weighted direct BER 0.91% across the 8 largest active equity funds (₹77,458 Cr, 80% of ₹96,241 Cr equity AAUM)" },
-    Hybrid: { bps: 62.5, aumCr: 35548, basis: "AUM-weighted direct BER 0.62% across 4 hybrid funds: Arbitrage, Multi Asset, Aggressive Hybrid, ULIP (₹30,007 Cr, 84% of ₹35,548 Cr hybrid AAUM)" },
-    Debt: { bps: 19, basis: "AUM-weighted direct TER 0.22% across corporate bond, short duration, money market, banking & PSU (₹24,511 Cr)" },
-    Liquid: { bps: 11.5, basis: "AUM-weighted direct TER 0.14% across liquid + overnight (₹40,959 Cr)" },
-    Gold: { bps: 44, basis: "UTI Gold ETF base TER 0.44%" },
-    Silver: { bps: 50, basis: "UTI Silver ETF base TER 0.50%" },
+    Equity: { bps: 93, aumCr: 96241, basis: "AUM-weighted direct BER 0.929% across all 18 active equity funds (₹96,241 Cr AAUM)" },
+    Hybrid: { bps: 64.5, aumCr: 35548, basis: "AUM-weighted direct BER 0.647% across all 8 hybrid funds (₹35,548 Cr AAUM)" },
+    Debt: { bps: 30.5, basis: "AUM-weighted direct BER 0.306% across all 15 debt (ex liquid/overnight) funds (₹18,046 Cr AAUM)" },
+    Liquid: { bps: 12, basis: "AUM-weighted direct BER 0.118% across both liquid + overnight funds (₹36,311 Cr AAUM)" },
+    Gold: { bps: 50, basis: "UTI Gold ETF BER 0.50%" },
+    Silver: { bps: 50, basis: "UTI Silver ETF BER 0.50%" },
   },
   "canara-robeco-mutual-fund": {
-    Equity: { bps: 49.5, aumCr: 99458, basis: "AUM-weighted direct BER 0.50% across the 6 largest active equity funds (₹84,972 Cr, 85% of ₹99,458 Cr equity AAUM)" },
-    Hybrid: { bps: 54, aumCr: 14594, basis: "AUM-weighted direct BER 0.54% across 2 hybrid funds: Aggressive Hybrid, Multi Asset (₹12,651 Cr, 87% of ₹14,594 Cr hybrid AAUM)" },
-    Debt: { bps: 31, basis: "Canara Robeco Short Duration direct TER 0.37% (one small fund, indicative)" },
-    Liquid: { bps: 6, basis: "Canara Robeco Liquid direct TER 0.07% (₹6,652 Cr)" },
+    Equity: { bps: 51.5, aumCr: 99458, basis: "AUM-weighted direct BER 0.514% across all 13 active equity funds (₹99,458 Cr AAUM)" },
+    Hybrid: { bps: 55.5, aumCr: 14594, basis: "AUM-weighted direct BER 0.557% across all 4 hybrid funds (₹14,594 Cr AAUM)" },
+    Debt: { bps: 27.5, basis: "AUM-weighted direct BER 0.273% across all 8 debt (ex liquid/overnight) funds (₹2,570 Cr AAUM)" },
+    Liquid: { bps: 7, basis: "AUM-weighted direct BER 0.070% across both liquid + overnight funds (₹7,783 Cr AAUM)" },
   },
   "motilal-oswal-mutual-fund": {
-    Equity: { bps: 64, aumCr: 103523, basis: "AUM-weighted direct BER 0.64% across the 5 largest active equity funds (₹86,765 Cr, 84% of ₹1,03,523 Cr equity AAUM)" },
-    Hybrid: { bps: 9, aumCr: 4050, basis: "AUM-weighted direct BER 0.09% across 1 hybrid fund: Arbitrage (₹3,319 Cr, 82% of ₹4,050 Cr hybrid AAUM)" },
-    Gold: { bps: 50, basis: "Motilal Oswal Gold ETF base TER 0.50%" },
-    Silver: { bps: 50, basis: "Motilal Oswal Silver ETF base TER 0.50%" },
+    Equity: { bps: 66, aumCr: 103523, basis: "AUM-weighted direct BER 0.659% across all 21 active equity funds (₹1,03,523 Cr AAUM)" },
+    Hybrid: { bps: 24, aumCr: 4050, basis: "AUM-weighted direct BER 0.240% across both hybrid funds (₹4,050 Cr AAUM)" },
+    Debt: { bps: 31, basis: "Direct BER 0.310% from its only debt fund (₹501 Cr AAUM)" },
+    Liquid: { bps: 17, basis: "Direct BER 0.170% from its only liquid fund (₹989 Cr AAUM)" },
+    Gold: { bps: 50, basis: "Motilal Oswal Gold ETF BER 0.50%" },
+    Silver: { bps: 50, basis: "Motilal Oswal Silver ETF BER 0.50%" },
   },
 };
 
-export const TER_SOURCES =
-  "AMFI TER disclosure and scheme-wise AAUM (equity, hybrid); Sharpely category pages, Value Research, Groww, Goldenpi (debt, liquid, gold, silver)";
+export const TER_SOURCES = "AMFI TER disclosure (direct-plan BER, Nov 2026) and scheme-wise average AUM (Jul–Sep 2026)";
 
 // ── Maths ──────────────────────────────────────────────────────────────────
 
