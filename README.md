@@ -203,6 +203,9 @@ from scratch on a new project:
 
 ## Built features
 
+The full, dated list of what has shipped is in [`docs/CLAUDE_LEDGER.md`](docs/CLAUDE_LEDGER.md). The
+original July build:
+
 - Excel import (CLI + admin upload) with multi-month history retention
 - Live pricing: DHAN for domestic equities, Finnhub + FX conversion for US-listed holdings
 - Overview page: sortable table (live AUM, average AUM since last report, reported AUM, holdings/debt/live-priced
