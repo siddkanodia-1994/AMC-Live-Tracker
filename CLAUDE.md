@@ -1,1 +1,2 @@
 @AGENTS.md
+@docs/CLAUDE_LEDGER.md
