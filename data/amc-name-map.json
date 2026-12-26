@@ -288,5 +288,15 @@
     "overviewName": "AlphaGrep Mutual Fund",
     "sheetName": "AlphaGrep MF",
     "slug": "alphagrep-mutual-fund"
+  },
+  {
+    "overviewName": "Carnelian Mutual Fund",
+    "sheetName": "Carnelian MF",
+    "slug": "carnelian-mutual-fund"
+  },
+  {
+    "overviewName": "Choice Mutual Fund",
+    "sheetName": "Choice MF",
+    "slug": "choice-mutual-fund"
   }
 ]
