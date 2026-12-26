@@ -254,6 +254,7 @@ export function AumTrendChart({
   fromLabel,
   fromMaxDate,
   startAtFirstPrice = false,
+  aumNote,
 }: {
   data: AumHistoryPoint[];
   mode?: "absolute" | "change";
@@ -307,6 +308,9 @@ export function AumTrendChart({
   // listing. Each AMC's own detail page and the home chart leave it off and
   // keep their full AUM history.
   startAtFirstPrice?: boolean;
+  // Added to both AUM lines' legend/tooltip names, e.g. "incl. Gold/Silver"
+  // when the caller has blended that into `data`.
+  aumNote?: string;
 }) {
   const [showStockPrice, setShowStockPrice] = useState(true);
   // Which body/caption this chart currently renders -- "ratio" swaps the
@@ -569,7 +573,9 @@ export function AumTrendChart({
     </div>
   ) : null;
   const maSuffix = maDays > 1 ? ` (${maDays}D avg)` : "";
-  const liveAumSeriesName = `Live AUM${maSuffix}`;
+  const aumNoteSuffix = aumNote ? ` (${aumNote})` : "";
+  const liveAumSeriesName = `Live AUM${aumNoteSuffix}${maSuffix}`;
+  const reportedAumSeriesName = `Reported AUM${aumNoteSuffix}`;
   // No "(NDavg)" suffix once aumOnlyAveraging is on -- the line itself is
   // raw in that mode (see stockPriceDisplayValues), so the label shouldn't
   // claim otherwise.
@@ -944,7 +950,7 @@ export function AumTrendChart({
                     // imported) -- show which report period it reflects alongside
                     // the value, since the chart's X axis is daily.
                     const reportPeriod = (item?.payload as AumHistoryPoint | undefined)?.reportPeriod;
-                    if (name === "Reported AUM" && reportPeriod) {
+                    if (name === reportedAumSeriesName && reportPeriod) {
                       return `${formatted} (${formatReportPeriodLabel(reportPeriod)})`;
                     }
                     return formatted;
@@ -969,7 +975,7 @@ export function AumTrendChart({
                   <Line
                     type="monotone"
                     dataKey="reportedAumCr"
-                    name="Reported AUM"
+                    name={reportedAumSeriesName}
                     stroke="var(--color-muted-foreground)"
                     strokeWidth={1.5}
                     strokeDasharray="4 4"

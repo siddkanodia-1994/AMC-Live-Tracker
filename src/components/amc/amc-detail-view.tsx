@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { useAmcGoldSilver } from "@/hooks/use-amc-gold-silver";
 import { useLiveAumDetail, type AmcDetailResponse } from "@/hooks/use-live-aum-detail";
 import { useFlowEstimateDisplay } from "@/components/layout/flow-estimate-context";
 import { AumDeltaBadge } from "./aum-delta-badge";
@@ -15,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { formatCr, formatDeltaCr, formatPct, formatShortDate } from "@/lib/utils/format";
+import { blendAmc, blendHistory } from "@/lib/aum/gold-silver-blend";
 import type { AumHistoryPoint, AmcStockPricePoint, AmcSwitcherEntry } from "@/lib/aum/history";
 
 const dateInputClass =
@@ -47,6 +49,13 @@ export function AmcDetailView({
   const [asOfDate, setAsOfDate] = useState<string | null>(null);
   const { data, error, isLoading } = useLiveAumDetail(slug, initialData, asOfDate ?? undefined);
   const { includeFlowEstimate } = useFlowEstimateDisplay();
+  const goldSilver = useAmcGoldSilver(slug, data?.amc.amcId, history[0]?.date);
+  // An AMC with no Gold/Silver scheme gets an empty series: nothing to add or label.
+  const goldSilverSeries = goldSilver.series?.length ? goldSilver.series : undefined;
+  const chartHistory = useMemo(
+    () => (goldSilverSeries ? blendHistory(history, goldSilverSeries) : history),
+    [history, goldSilverSeries]
+  );
 
   if (error && !data) {
     return (
@@ -65,11 +74,24 @@ export function AmcDetailView({
 
   if (!data) return null;
 
-  const { amc, holdings } = data;
+  const { amc: equityAmc, holdings } = data;
+  // Historical views don't carry their previous day's date, so fall back to
+  // the last history date before the one being shown.
+  const previousDate =
+    equityAmc.previousDaySnapshotDate ?? history.findLast((p) => p.date < data.priceAsOfDate)?.date ?? null;
+  const blended = goldSilverSeries ? blendAmc(equityAmc, goldSilverSeries, data.priceAsOfDate, previousDate) : null;
+  const amc = blended?.amc ?? equityAmc;
   // flowAdjustedLiveAumCr is only ever populated in live mode (null in
   // historical/as-of views, see amc-as-of.ts), so asOfDate alone is enough
   // to gate this -- no need to also re-check it against amc.flowAdjustedLiveAumCr.
   const showFlowAdjusted = includeFlowEstimate && !asOfDate && amc.flowAdjustedLiveAumCr !== null;
+  const liveSubtext = [
+    blended && `Incl. Gold/Silver ${formatCr(blended.liveGoldSilverCr)}`,
+    showFlowAdjusted && "Incl. Est. Flow",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const reportedBaseLabel = blended ? "of equity reported AUM" : "of reported AUM";
   const displayLiveAumCr = showFlowAdjusted ? amc.flowAdjustedLiveAumCr! : amc.liveAumCr;
 
   return (
@@ -129,7 +151,7 @@ export function AmcDetailView({
           label="Live AUM"
           value={formatCr(displayLiveAumCr)}
           badge={<AumDeltaBadge deltaCr={amc.deltaCr} deltaPct={amc.deltaPct} />}
-          subtext={showFlowAdjusted ? "Incl. Est. Flow" : undefined}
+          subtext={liveSubtext || undefined}
         />
         <Stat
           label="Daily % Change"
@@ -148,16 +170,20 @@ export function AmcDetailView({
               : "No prior-day data yet"
           }
         />
-        <Stat label="Reported AUM" value={formatCr(amc.reportedAumCr)} />
+        <Stat
+          label="Reported AUM"
+          value={formatCr(amc.reportedAumCr)}
+          subtext={blended ? `Incl. Gold/Silver ${formatCr(blended.reportedGoldSilverCr)}` : undefined}
+        />
         <Stat
           label="Cash and cash equivalent"
           value={formatCr(amc.cashEquivalentCr)}
-          subtext={amc.reportedAumCr !== 0 ? `${formatPct(amc.cashEquivalentCr / amc.reportedAumCr)} of reported AUM` : undefined}
+          subtext={equityAmc.reportedAumCr !== 0 ? `${formatPct(amc.cashEquivalentCr / equityAmc.reportedAumCr)} ${reportedBaseLabel}` : undefined}
         />
         <Stat
           label="Bank Debt & Repo"
           value={formatCr(amc.bankDebtRepoCr)}
-          subtext={amc.reportedAumCr !== 0 ? `${formatPct(amc.bankDebtRepoCr / amc.reportedAumCr)} of reported AUM` : undefined}
+          subtext={equityAmc.reportedAumCr !== 0 ? `${formatPct(amc.bankDebtRepoCr / equityAmc.reportedAumCr)} ${reportedBaseLabel}` : undefined}
         />
         <Stat label="Holdings" value={`${amc.holdingsCount}${amc.stalePricedCount > 0 ? ` (${amc.stalePricedCount} stale)` : ""}`} />
         <Stat
@@ -192,7 +218,16 @@ export function AmcDetailView({
           <CardTitle>AUM Trend</CardTitle>
         </CardHeader>
         <CardContent>
-          <AumTrendChart data={history} stockPriceSeries={stockPriceSeries} stockLabel={stockLabel} />
+          {goldSilver.isLoading && <p className="text-xs text-muted-foreground">Adding Gold/Silver AUM…</p>}
+          {goldSilver.failed && (
+            <p className="text-xs text-red-600 dark:text-red-400">Gold/Silver AUM could not be loaded. Showing equity only.</p>
+          )}
+          <AumTrendChart
+            data={chartHistory}
+            stockPriceSeries={stockPriceSeries}
+            stockLabel={stockLabel}
+            aumNote={goldSilverSeries ? "incl. Gold/Silver" : undefined}
+          />
         </CardContent>
       </Card>
 
