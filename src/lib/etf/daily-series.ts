@@ -5,6 +5,7 @@ import { fetchFullNavHistory } from "./tigzig-client";
 import { adjustNavForSplits } from "./nav-split-detection";
 import type { NavPoint } from "./historical-backfill";
 import { getIstDateString } from "../utils/date";
+import { tailNavFetchStart } from "./tail-nav-range";
 
 export interface EtfDailyPoint {
   date: string;
@@ -82,7 +83,6 @@ export async function getEtfCombinedDailySeriesBySchemeIds(
   // including for 100%-historical queries whose result was immediately
   // discarded -- a real, confirmed source of redundant TigZig calls
   // (Overview's Live AUM alone polls every 45s with the blend toggle on).
-  let navFetchStart = startDate;
   const schemesNeedingTail: typeof schemes = [];
   for (const s of schemes) {
     const real = realBySchemeId.get(s.id) ?? [];
@@ -90,14 +90,11 @@ export async function getEtfCombinedDailySeriesBySchemeIds(
     const lastRealDate = real.length > 0 ? real[real.length - 1].date : (lastAnchor?.anchorDate ?? null);
     if (!lastAnchor || lastRealDate === null || lastRealDate >= rangeEnd) continue;
     schemesNeedingTail.push(s);
-    // The live tail below needs the NAV *on the last real anchor date* to
-    // compute each day's roll-forward ratio (anchorNav) -- so the NAV
-    // fetch must reach back to this scheme's own last anchor, not just the
-    // caller's own startDate (confirmed bug otherwise: produced a false
-    // -23% QoQ reading for Nippon's Gold/Silver blend once Q2FY27's
-    // anchors became the past quarter).
-    if (lastAnchor.anchorDate < navFetchStart) navFetchStart = lastAnchor.anchorDate;
   }
+  const navFetchStart = tailNavFetchStart(
+    startDate,
+    schemesNeedingTail.map((s) => lastAnchorBySchemeId.get(s.id)!.anchorDate)
+  );
 
   const navBySchemeId = new Map<number, NavPoint[]>();
   if (schemesNeedingTail.length > 0) {
