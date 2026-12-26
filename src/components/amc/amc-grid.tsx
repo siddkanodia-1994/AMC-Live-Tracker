@@ -14,7 +14,7 @@ import { AumGrowthTable } from "./aum-growth-table";
 import { AumTrendChart } from "./aum-trend-chart";
 import { TotalAumGrowthTable } from "./total-aum-growth-table";
 import { CashHoldingsTable } from "@/components/cash-holdings/cash-holdings-table";
-import { SectoralHoldingsTable } from "./sectoral-holdings-table";
+import { HoldingsSplitTab } from "./holdings-split-tab";
 import { EtfTabContent } from "@/components/etf/etf-tab-content";
 import { StockCorrelationTable } from "./stock-correlation-table";
 import { RegressionPanel } from "./regression-panel";
@@ -1314,7 +1314,7 @@ export function AmcGrid({
           <TotalAumGrowthTable topN={topN} />
         </TabsContent>
         <TabsContent value="sectoral-holdings">
-          <SectoralHoldingsTable topN={topN} />
+          <HoldingsSplitTab topN={topN} />
         </TabsContent>
         <TabsContent value="cash-holdings">
           <CashHoldingsTable topN={topN} />
