@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/set-state-in-effect -- port: verbatim from rta-live-aum-tracker (no lint config there; these rules postdate it); left unchanged so it behaves exactly as the old site. */
 "use client";
-// Ported from saketmehrotratusk/rta-live-aum-tracker @ 8b9ac95 (components/sections/AumLedger.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
+// Ported from saketmehrotratusk/rta-live-aum-tracker @ b4de19d (components/sections/AumLedger.tsx). Changes, all "port:": imports point at src/lib/rta; JSX leading spaces as {" "}.
 // Equity AUM ledger: the AMC tracker's per-AMC table (daily-average equity AUM by fiscal year, quarter, month
 // and trailing days, with YoY / QoQ / MoM / WoW and a projected Q4) built for the industry, CAMS and KFintech.
 //
@@ -290,14 +290,14 @@ export default function AumLedger({ series, kind = "equity", source }: { series:
   return (
     <section className="pl-panel" aria-label={`${Kind} AUM ledger`}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 8 }}>
-        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{Kind} AUM ledger · industry and by RTA · daily averages</p>
+        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{Kind} AUM ledger · {ok.length > 1 ? "industry and by RTA" : ok[0].title} · daily averages</p>
         {nextQ ? (
           <label style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
             <input type="checkbox" checked={project} onChange={(e) => setProject(e.target.checked)} /> Project {nextQ}
           </label>
         ) : null}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 12 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(420px, 1fr))", gap: 12, maxWidth: ok.length > 1 ? undefined : 760 }}>
         {ok.map((s) => (
           <Ledger key={s.key} s={s} project={project} kind={kind} />
         ))}
